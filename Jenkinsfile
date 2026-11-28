@@ -23,52 +23,36 @@ pipeline {
             }
         }
 
-        stage('Tests') {
-            steps {
-                sh '''
-            docker buildx build \
-                --load \
-                --target build \
-                -t audio-saas-backend-tests:dev \
-                .
-        '''
-            }
-        }
-
-        stage('Build Backend') {
-            when {
-                anyOf {
-                    branch 'develop'
-                    branch 'main'
+        stage('Build Images') {
+            parallel {
+                stage('Build and Test Backend') {
+                    steps {
+                        sh '''
+                            case "$BRANCH_NAME" in
+                                main|develop)
+                                    docker buildx build --load -f docker/Dockerfile.backend -t "$BACKEND_IMAGE:$IMAGE_TAG" .
+                                    ;;
+                                *)
+                                    docker buildx build --target build --output=type=cacheonly -f docker/Dockerfile.backend .
+                                    ;;
+                            esac
+                        '''
+                    }
                 }
-            }
 
-            steps {
-                sh '''
-                    docker buildx build \
-                        --load \
-                        -t "$BACKEND_IMAGE:$IMAGE_TAG" \
-                        .
-                '''
-            }
-        }
-
-        stage('Build Keycloak') {
-            when {
-                anyOf {
-                    branch 'develop'
-                    branch 'main'
+                stage('Build Keycloak') {
+                    when {
+                        anyOf {
+                            branch 'develop'
+                            branch 'main'
+                        }
+                    }
+                    steps {
+                        sh '''
+                            docker buildx build --load -f docker/Dockerfile.keycloak -t "$KEYCLOAK_IMAGE:$IMAGE_TAG" .
+                        '''
+                    }
                 }
-            }
-
-            steps {
-                sh '''
-                    docker buildx build \
-                        --load \
-                        -f Dockerfile.keycloak \
-                        -t "$KEYCLOAK_IMAGE:$IMAGE_TAG" \
-                        .
-                '''
             }
         }
 

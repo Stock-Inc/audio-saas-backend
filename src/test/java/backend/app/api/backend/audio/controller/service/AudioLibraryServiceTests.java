@@ -103,7 +103,7 @@ class AudioLibraryServiceTests {
         AudioFolder folder = folder();
         Set<UUID> ids = Set.of(first.getId(), second.getId());
 
-        when(audioRepository.findAllByIdInAndOwnerId(ids, OWNER_ID))
+        when(audioRepository.findAllByIdInAndOwnerIdAndDeletedAtIsNullOrderByIdAsc(ids, OWNER_ID))
                 .thenReturn(List.of(first, second));
         when(folderRepository.findByIdAndOwnerId(folder.getId(), OWNER_ID))
                 .thenReturn(Optional.of(folder));
@@ -191,7 +191,7 @@ class AudioLibraryServiceTests {
     void replaceTagsRejectsTagOwnedByAnotherUser() {
         AudioUpload audio = audio();
         UUID foreignTagId = UUID.randomUUID();
-        when(audioRepository.findByIdAndOwnerId(audio.getId(), OWNER_ID))
+        when(audioRepository.lockByIdAndOwnerId(audio.getId(), OWNER_ID))
                 .thenReturn(Optional.of(audio));
         when(tagRepository.findAllByIdInAndOwnerId(
                 Set.of(foreignTagId),
@@ -265,7 +265,7 @@ class AudioLibraryServiceTests {
                 .originalFilename("alpha.wav").sizeBytes(100).build();
         AudioUpload second = AudioUpload.builder().id(UUID.randomUUID())
                 .originalFilename("Beta.wav").sizeBytes(50).build();
-        when(audioRepository.findAllByOwnerIdAndFolderIdOrderByCreatedAtDesc(OWNER_ID, folderId))
+        when(audioRepository.findAllByOwnerIdAndFolderIdAndDeletedAtIsNullOrderByCreatedAtDesc(OWNER_ID, folderId))
                 .thenReturn(List.of(second, first));
 
         assertEquals(List.of(first.getId(), second.getId()),

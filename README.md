@@ -1,6 +1,6 @@
 # Sonora Audio SaaS Backend
 
-Spring Boot backend для авторизации через Keycloak, загрузки аудио, постановки ML-заданий, получения результатов через Kafka и организации аудиотеки по папкам и тегам.
+Spring Boot backend для авторизации через Keycloak, хранения и обработки аудио, получения результатов через Kafka и организации аудиотеки по папкам и тегам.
 
 Актуальные документы:
 
@@ -79,11 +79,23 @@ Volumes с данными при обычном `down` сохраняются.
 
 В Docker Compose backend получает внутренние адреса `postgres`, `keycloak`, `kafka`, `schema-registry`; host-порты предназначены для запуска тестов и инструментов с машины разработчика.
 
+Оригиналы новых загрузок хранятся в PostgreSQL блоками и выдаются с поддержкой HTTP Range. Учитывайте объём исходных файлов при выделении места и резервном копировании базы. Очистка корзины удаляет блоки вместе с записью и результатом.
+
 ## Тесты
 
 ```powershell
 .\mvnw.cmd test
 ```
+
+Для интеграционных тестов используйте отдельную тестовую базу PostgreSQL. После настройки `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `KEYCLOAK_CLIENT_SECRET`, `CORS_ALLOWED_ORIGINS` и `AUDIO_PROCESSOR_URL` можно проверить загрузку, миграции, проигрывание, массовую корзину, правки и экспорт без запуска ML-сервиса:
+
+```powershell
+$env:RUN_EXTERNAL_INTEGRATION_TESTS = "true"
+$env:SPRING_KAFKA_LISTENER_AUTO_STARTUP = "false"
+.\mvnw.cmd "-Dtest=AudioFeaturesIntegrationTests" test
+```
+
+Для сквозного теста `AudioPipelineIntegrationTests` оставьте Kafka listener включённым и задайте адреса запущенных Kafka, Schema Registry и ML-сервиса. Для локального прогона ML-сервис можно запустить с `ML_PROCESSING_MOCK_ENABLED=true`.
 
 ## API в двух словах
 
@@ -92,11 +104,16 @@ Volumes с данными при обычном `down` сохраняются.
 - `POST /api/v1/audio` — загрузить `file` + JSON `options`;
 - `GET /api/v1/audio` — аудиотека и фильтры;
 - `GET /api/v1/audio/{id}/result` — скачать готовый JSON;
+- `PATCH /api/v1/audio/{id}` — переименовать запись, сохранив исходное имя файла.
+- `GET` и `HEAD /api/v1/audio/{id}/original` — поток аудио с перемоткой и заголовки исходного файла.
+- `GET` и `PATCH /api/v1/audio/{id}/transcript` — просмотр и правка сегментов. `GET /api/v1/audio/{id}/transcript/export` — экспорт в TXT, SRT или VTT.
+- `DELETE /api/v1/audio/{id}`, `GET /api/v1/audio/trash` и `POST /api/v1/audio/{id}/restore` — корзина с восстановлением в течение 30 дней.
+- `POST /api/v1/audio/trash` и `POST /api/v1/audio/trash/restore` — массовое удаление и восстановление.
 - `/api/v1/folders` и `/api/v1/tags` — организация библиотеки.
 - `GET /api/v1/folders/{id}/children` — непосредственные подпапки. [Примеры запросов и JSON](docs/frontend-api.md#json-папки-и-навигация-по-вложенным-папкам).
 
 - `PATCH /api/v1/folders/{id}` и `PATCH /api/v1/tags/{id}` — переименование. `DELETE` по тем же путям — удаление.
-- `GET /api/v1/audio?sort=NAME_ASC` — сортировка файлов. Доступны имя, дата загрузки и размер.
-- `GET /api/v1/audio/search` — полнотекстовый поиск по релевантности. История поисковых запросов не хранится.
+- `GET /api/v1/audio?sort=NAME_ASC` — сортировка файлов. Доступны название, дата загрузки и размер.
+- `GET /api/v1/audio/search` — поиск по названию, исходному имени, тексту транскрипта и анализа. Сначала идут совпадения по названию или имени.
 
 Полные тела запросов, ответы, статусы и TypeScript-примеры находятся в [frontend-api.md](docs/frontend-api.md).

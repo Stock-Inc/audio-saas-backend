@@ -33,7 +33,7 @@ import java.util.UUID;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/tags")
-@Tag(name = "Теги", description = "Пользовательские теги аудиотеки")
+@Tag(name = OpenApiConfig.TAGS_TAG, description = "Управление пользовательскими тегами и их назначение аудиофайлам")
 @SecurityRequirement(name = OpenApiConfig.SESSION_AUTH)
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
 public class TagController {

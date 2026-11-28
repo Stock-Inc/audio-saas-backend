@@ -15,19 +15,23 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -45,6 +49,12 @@ class AudioServiceTests {
 
     @Mock
     private AudioProcessorClient processorClient;
+
+    @Mock
+    private TransactionTemplate transactionTemplate;
+
+    @Mock
+    private AudioOriginalStorage originalStorage;
 
     @InjectMocks
     private AudioService audioService;
@@ -66,7 +76,7 @@ class AudioServiceTests {
         var response = audioService.upload(metadata, file, OWNER_ID);
 
         var audioCaptor = ArgumentCaptor.forClass(AudioUpload.class);
-        verify(repository, times(2)).save(audioCaptor.capture());
+        verify(repository).saveAndFlush(audioCaptor.capture());
         AudioUpload savedAudio = audioCaptor.getValue();
 
         assertNotNull(response.id());
@@ -74,6 +84,7 @@ class AudioServiceTests {
         assertEquals("voice.mp3", savedAudio.getOriginalFilename());
         assertEquals("audio/mpeg", savedAudio.getContentType());
         assertEquals(file.getSize(), savedAudio.getSizeBytes());
+        verify(originalStorage).store(savedAudio.getId(), file);
         assertEquals(OWNER_ID, savedAudio.getOwnerId());
         assertNotNull(savedAudio.getRequestId());
         assertNotNull(savedAudio.getRecordId());
@@ -104,7 +115,7 @@ class AudioServiceTests {
         audioService.upload(metadata("{}"), file, OWNER_ID);
 
         var audioCaptor = ArgumentCaptor.forClass(AudioUpload.class);
-        verify(repository, times(2)).save(audioCaptor.capture());
+        verify(repository).saveAndFlush(audioCaptor.capture());
         assertEquals(
                 "application/octet-stream",
                 audioCaptor.getValue().getContentType()
@@ -127,7 +138,7 @@ class AudioServiceTests {
 
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("File is empty", exception.getReason());
-        verify(repository, never()).save(any());
+        verify(repository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -146,7 +157,7 @@ class AudioServiceTests {
 
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("Options must be a JSON object", exception.getReason());
-        verify(repository, never()).save(any());
+        verify(repository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -165,7 +176,7 @@ class AudioServiceTests {
 
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
         assertEquals("Invalid filename", exception.getReason());
-        verify(repository, never()).save(any());
+        verify(repository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -187,7 +198,7 @@ class AudioServiceTests {
                 exception.getStatusCode()
         );
         assertEquals("Invalid content type", exception.getReason());
-        verify(repository, never()).save(any());
+        verify(repository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -221,7 +232,7 @@ class AudioServiceTests {
         assertEquals("Audio processor is unavailable", exception.getReason());
 
         var audioCaptor = ArgumentCaptor.forClass(AudioUpload.class);
-        verify(repository, times(2)).save(audioCaptor.capture());
+        verify(repository).saveAndFlush(audioCaptor.capture());
         assertEquals(AudioStatus.FAILED, audioCaptor.getValue().getStatus());
         assertEquals(
                 "Failed to forward audio",
@@ -236,8 +247,16 @@ class AudioServiceTests {
     }
 
     private void returnSavedEntity() {
-        when(repository.save(any(AudioUpload.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
+            TransactionCallback<?> callback = invocation.getArgument(0);
+            return callback.doInTransaction(new SimpleTransactionStatus());
+        });
+        when(repository.saveAndFlush(any(AudioUpload.class)))
+                .thenAnswer(invocation -> {
+                    AudioUpload audio = invocation.getArgument(0);
+                    when(repository.lockById(audio.getId())).thenReturn(Optional.of(audio));
+                    return audio;
+                });
     }
 
     private void returnProcessorJob() {

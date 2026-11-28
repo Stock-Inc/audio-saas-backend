@@ -1,5 +1,6 @@
 package backend.app.api.backend.audio.controller.kafka;
 
+import backend.app.api.backend.audio.controller.entity.AudioStatus;
 import backend.app.api.backend.audio.controller.entity.AudioUpload;
 import backend.app.api.backend.audio.controller.repository.AudioUploadRepository;
 import com.example.ml.infrastructure.kafka.dto.Analysis;
@@ -57,6 +58,11 @@ public class AudioResultListener {
                     audio.getProcessingJobId(),
                     jobId
             );
+            return;
+        }
+
+        if (audio.getStatus() == AudioStatus.COMPLETED) {
+            // A redelivered result must preserve edits to the completed transcript.
             return;
         }
 

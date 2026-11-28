@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Slf4j
 @RequestMapping("/api/v1/auth")
 @Tag(
-        name = "Авторизация",
+        name = OpenApiConfig.AUTH_TAG,
         description = "Получение информации о пользователе, авторизованном через Keycloak"
 )
 public class AuthController {

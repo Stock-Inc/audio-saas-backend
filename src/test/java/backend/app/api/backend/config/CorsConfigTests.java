@@ -34,5 +34,7 @@ class CorsConfigTests {
         );
         assertEquals(Boolean.TRUE, configuration.getAllowCredentials());
         assertTrue(configuration.getAllowedMethods().contains("OPTIONS"));
+        assertTrue(configuration.getAllowedMethods().contains("HEAD"));
+        assertTrue(configuration.getExposedHeaders().contains("Content-Range"));
     }
 }

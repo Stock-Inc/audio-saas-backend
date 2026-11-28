@@ -6,6 +6,12 @@
 
 Интерактивный Swagger: `http://localhost:8081/swagger-ui.html`. Машиночитаемый OpenAPI: `http://localhost:8081/v3/api-docs`.
 
+- [Авторизация](#авторизация) и [справочник по маршрутам](#справочник-по-маршрутам)
+- [Загрузка](#загрузка-аудио), [статусы](#статусы-и-polling) и [скачивание результата](#результат)
+- [Список файлов](#аудиотека-и-фильтры) и [поиск](#поиск-по-аудиотеке)
+- [Папки, теги и перемещение](#папки-и-теги)
+- [Ошибки](#ошибки) и [CORS](#cors)
+
 ## Авторизация
 
 Backend принимает два варианта авторизации:
@@ -55,6 +61,116 @@ export async function getCurrentUser() {
 }
 ```
 
+## Справочник по маршрутам
+
+Все маршруты `/api/v1` требуют сессию или Bearer access token. При отсутствии авторизации ответом будет `401`. Для JSON-тел отправляйте `Content-Type: application/json`. Идентификаторы в путях и фильтрах передаются как UUID. Символ `—` означает, что у запроса нет тела или в таблице нет дополнительных прикладных ошибок.
+
+| Метод и путь | Входные данные | Успешный ответ | Прикладные ошибки |
+| --- | --- | --- | --- |
+| `GET /api/v1/auth/me` | — | `200`, `{ id, username, email }` | — |
+| `POST /api/v1/audio` | Multipart с частями `file` и `options` | `202`, `AudioUploadAccepted` | `400`, `413`, `415`, `502`, `503` |
+| `GET /api/v1/audio` | Параметры `folderId`, `tagId`, `sort` | `200`, `AudioFile[]` | `400` |
+| `GET /api/v1/audio/search` | Обязательный `q`, необязательный `offset` | `200`, до 50 объектов `AudioFile` | `400` |
+| `GET /api/v1/audio/{id}` | ID загрузки | `200`, `AudioFile` | `400`, `404` |
+| `PATCH /api/v1/audio/{id}` | `{ title }` | `200`, `AudioFile` | `400`, `404` |
+| `DELETE /api/v1/audio/{id}` | ID загрузки | `204`, без тела | `400`, `404` |
+| `GET /api/v1/audio/trash` | — | `200`, `TrashedAudio[]` | — |
+| `POST /api/v1/audio/trash` | `{ audioIds }` | `204`, без тела | `400`, `404` |
+| `POST /api/v1/audio/trash/restore` | `{ audioIds }` | `200`, `AudioFile[]` | `400`, `404` |
+| `POST /api/v1/audio/{id}/restore` | ID загрузки | `200`, `AudioFile` | `400`, `404` |
+| `GET /api/v1/audio/{id}/result` | ID загрузки | `200`, JSON-вложение | `400`, `404`, `409` |
+| `GET /api/v1/audio/{id}/original` | Необязательный заголовок `Range` | `200` или `206`, байты аудио | `400`, `404`, `416` |
+| `HEAD /api/v1/audio/{id}/original` | ID загрузки | `200`, заголовки без тела | `400`, `404` |
+| `GET /api/v1/audio/{id}/transcript` | ID загрузки | `200`, `Transcript` | `400`, `404`, `409` |
+| `PATCH /api/v1/audio/{id}/transcript` | `{ segments }` | `200`, `Transcript` | `400`, `404`, `409` |
+| `GET /api/v1/audio/{id}/transcript/export` | `format=txt\|srt\|vtt` | `200`, файл в UTF-8 | `400`, `404`, `409` |
+| `PUT /api/v1/audio/{id}/folder` | `{ folderId }` | `200`, `AudioFile` | `400`, `404` |
+| `PUT /api/v1/audio/folder` | `{ audioIds, folderId }` | `200`, `AudioFile[]` | `400`, `404` |
+| `PUT /api/v1/audio/{id}/tags` | `{ tagIds }` | `200`, `AudioFile` | `400`, `404` |
+| `GET /api/v1/folders` | — | `200`, `Folder[]` | — |
+| `GET /api/v1/folders/null/children` | — | `200`, корневые `Folder[]` | — |
+| `GET /api/v1/folders/{id}/children` | ID родительской папки | `200`, непосредственные подпапки `Folder[]` | `400`, `404` |
+| `POST /api/v1/folders` | `{ name, parentId? }` | `201`, `Folder` | `400`, `404`, `409` |
+| `PATCH /api/v1/folders/{id}` | `{ name }` | `200`, `Folder` | `400`, `404`, `409` |
+| `DELETE /api/v1/folders/{id}` | ID папки | `204`, без тела | `400`, `404`, `409` |
+| `GET /api/v1/tags` | — | `200`, `Tag[]` | — |
+| `POST /api/v1/tags` | `{ name }` | `201`, `Tag` | `400`, `409` |
+| `PATCH /api/v1/tags/{id}` | `{ name }` | `200`, `Tag` | `400`, `404`, `409` |
+| `DELETE /api/v1/tags/{id}` | ID тега | `204`, без тела | `400`, `404` |
+
+## Корзина
+
+По кнопке «Удалить» отправьте `DELETE /api/v1/audio/{id}` без тела. После `204 No Content` уберите карточку из библиотеки и результатов поиска. Пока файл в корзине, обычные маршруты карточки, скачивания результата и изменения папки или тегов вернут `404`. Повторное удаление до истечения срока возвращает `204` и сохраняет исходную дату удаления.
+
+`GET /api/v1/audio/trash` возвращает корзину текущего пользователя, начиная с недавно удалённых файлов. Для пустой корзины ответ `200 OK` содержит `[]`.
+
+```ts
+type TrashedAudio = {
+  audio: AudioFile;
+  deletedAt: string;
+  expiresAt: string;
+};
+```
+
+Пример ответа `GET /api/v1/audio/trash`:
+
+```json
+[
+  {
+    "audio": {
+      "id": "7747f2c4-c6c0-4b48-9e80-724bb8a85938",
+      "requestId": "5216d040-baaa-4c9f-b179-578bb339c311",
+      "recordId": "ecaf85d6-7ff8-4325-9ec8-113de71c9db3",
+      "processingJobId": "c1c2ecfb-6605-4e56-88c1-b75a40949934",
+      "originalFilename": "meeting.wav",
+      "title": "Встреча по запуску",
+      "originalAvailable": true,
+      "contentType": "audio/wav",
+      "sizeBytes": 98304,
+      "status": "COMPLETED",
+      "errorMessage": null,
+      "folder": null,
+      "tags": [],
+      "resultAvailable": true,
+      "resultFilename": "meeting-result.json",
+      "resultSizeBytes": 320,
+      "createdAt": "2026-11-24T12:00:00Z",
+      "updatedAt": "2026-11-25T12:00:00Z"
+    },
+    "deletedAt": "2026-11-25T12:00:00Z",
+    "expiresAt": "2026-12-25T12:00:00Z"
+  }
+]
+```
+
+Используйте `audio.id` для восстановления, а `expiresAt` в формате ISO 8601 для отображения срока. `POST /api/v1/audio/{id}/restore` без тела возвращает восстановленный `AudioFile` с кодом `200`. Файл возвращается в прежнюю папку или в корень, если папка была удалена. В течение 30 суток сохраняются оригинал при его наличии, отредактированный результат и действующие привязки тегов. По истечении срока файл исчезает из корзины, восстановление возвращает `404`, а фоновая очистка удаляет запись, результат и байты оригинала из базы.
+
+```ts
+const base = "http://localhost:8081/api/v1/audio";
+const audioId = "7747f2c4-c6c0-4b48-9e80-724bb8a85938";
+const options = { credentials: "include" } as const;
+
+const removed = await fetch(`${base}/${audioId}`, { ...options, method: "DELETE" });
+if (removed.status !== 204) throw new Error(`DELETE audio: ${removed.status}`);
+
+const trash = await fetch(`${base}/trash`, options);
+if (!trash.ok) throw new Error(`GET trash: ${trash.status}`);
+const items: TrashedAudio[] = await trash.json();
+
+// По кнопке «Восстановить» используйте ID из выбранной карточки.
+const restored = await fetch(`${base}/${audioId}/restore`, { ...options, method: "POST" });
+if (!restored.ok) throw new Error(`POST restore: ${restored.status}`);
+const audio: AudioFile = await restored.json();
+```
+
+Для массового удаления используйте `POST /api/v1/audio/trash`, для восстановления — `POST /api/v1/audio/trash/restore`. Оба запроса принимают JSON с массивом из 1–100 уникальных идентификаторов. Повторяющиеся идентификаторы обрабатываются один раз.
+
+```json
+{"audioIds":["7747f2c4-c6c0-4b48-9e80-724bb8a85938","ecaf85d6-7ff8-4325-9ec8-113de71c9db3"]}
+```
+
+Массовое удаление отвечает `204`, массовое восстановление — `200` с массивом `AudioFile`. Сопоставляйте элементы по `id`. При недоступном файле весь запрос возвращает `404` и сохраняет прежнее состояние всех записей.
+
 ## Загрузка аудио
 
 `POST /api/v1/audio`, `Content-Type: multipart/form-data`.
@@ -63,12 +179,19 @@ Frontend отправляет только две части:
 
 | Часть | Тип | Обязательность |
 | --- | --- | --- |
-| `file` | binary | да |
-| `options` | JSON object с `Content-Type: application/json` | да |
+| `file` | непустой файл с исходным именем и MIME-типом | да |
+| `options` | JSON-объект с `Content-Type: application/json` | да |
 
-`requestId` и `recordId` создаёт backend. Frontend их не генерирует и не передаёт.
+Бэкенд принимает файл размером до `1000MB`, весь multipart-запрос — до `1100MB`. Из исходного имени сохраняется последний компонент пути, максимум 255 символов. При отсутствии MIME-типа бэкенд использует `application/octet-stream`. Объект `options` передаётся в ML-сервис, например с флагами `diarization`, `summary` и `tasks`. Идентификаторы `requestId` и `recordId` создаёт бэкенд.
 
 ```ts
+interface AudioUploadAccepted {
+  id: string;
+  requestId: string;
+  recordId: string;
+  status: AudioStatus;
+}
+
 export async function uploadAudio(file: File) {
   const form = new FormData();
   form.append("file", file);
@@ -110,11 +233,13 @@ export async function uploadAudio(file: File) {
 
 `id` — основной идентификатор для последующих frontend-запросов. `requestId`, `recordId` и `processingJobId` полезны для диагностики, но не нужны для навигации UI.
 
+При сетевой ошибке во время загрузки проверьте список файлов перед повторной отправкой. Исходный запрос мог дойти до бэкенда.
+
 ## Статусы и polling
 
 | Статус | Значение для UI |
 | --- | --- |
-| `RECEIVED` | файл сохранён backend |
+| `RECEIVED` | бэкенд зарегистрировал загрузку |
 | `FORWARDED` | ML-сервис принял задание |
 | `PROCESSING` | транскрипция или анализ выполняются |
 | `COMPLETED` | результат можно скачать |
@@ -153,12 +278,28 @@ type AudioStatus =
   | "COMPLETED"
   | "FAILED";
 
+interface Folder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface Tag {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
 interface AudioFile {
   id: string;
   requestId: string;
   recordId: string;
   processingJobId: string | null;
   originalFilename: string;
+  title: string;
+  originalAvailable: boolean;
   contentType: string;
   sizeBytes: number;
   status: AudioStatus;
@@ -178,23 +319,71 @@ interface AudioFile {
 | Значение `sort` | Порядок |
 | --- | --- |
 | `NEWEST` (по умолчанию), `OLDEST` | по времени загрузки, сначала новые или старые |
-| `NAME_ASC`, `NAME_DESC` | по имени файла без учёта регистра, по возрастанию или убыванию |
+| `NAME_ASC`, `NAME_DESC` | по отображаемому названию без учёта регистра, по возрастанию или убыванию |
 | `SIZE_ASC`, `SIZE_DESC` | по размеру в байтах, по возрастанию или убыванию |
 
 При совпадении основного значения порядок определяется UUID файла. Неизвестное значение `sort` даёт `400`.
+
+Список возвращается целиком. Если подходящих файлов нет, ответ содержит `[]`. UUID папки или тега, которого нет у пользователя, также даёт пустой список. Карточка возвращает `404`, если файл отсутствует или недоступен. Используйте `id` загрузки, `title` для заголовка, `originalAvailable` для плеера и `resultAvailable` для кнопки скачивания JSON. `createdAt` и `updatedAt` передаются как даты ISO 8601 в UTC.
+
+## Переименование
+
+`PATCH /api/v1/audio/{id}` с телом `{"title":"Встреча по запуску"}` возвращает обновлённый `AudioFile`. До переименования `title` совпадает с `originalFilename`. Название должно содержать от 1 до 255 символов и хотя бы один непробельный символ. Пробелы по краям убираются. В поиске продолжают работать новое название и исходное имя.
+
+## Плеер и таймкоды
+
+Оригинал доступен для новых загрузок сразу после сохранения, в том числе пока ML обрабатывает запись. Старые записи получают `originalAvailable: false`. В этом случае скройте плеер. Исходное аудио выдаётся только владельцу активной записи.
+
+```ts
+const player = document.querySelector<HTMLAudioElement>("#audio-player")!;
+player.crossOrigin = "use-credentials";
+player.src = `http://localhost:8081/api/v1/audio/${audio.id}/original`;
+
+// При нажатии на строку транскрипта после загрузки метаданных плеера.
+if (segment.start !== null) {
+  player.currentTime = segment.start;
+  await player.play();
+}
+```
+
+Пример использует cookie-сессию. Нативный тег `<audio>` сам запрашивает диапазоны при перемотке. Для приложения с Bearer используйте плеер или транспорт, способный добавлять `Authorization` к каждому запросу диапазона.
+
+Запрос `Range: bytes=0-4095` при размере 98 304 байта возвращает `206 Partial Content` с `Content-Range: bytes 0-4095/98304` и `Content-Length: 4096`. Поддерживаются также открытый диапазон `bytes=4096-` и диапазон от конца `bytes=-1024`. Без диапазона и при нескольких диапазонах ответ `200` содержит файл целиком. При недоступном диапазоне ответ `416` возвращает `Content-Range: bytes */98304`. `HEAD` возвращает длину и `Accept-Ranges: bytes` без тела.
+
+## Транскрипт и экспорт
+
+`GET /api/v1/audio/{id}/transcript` возвращает сегменты. `index` — позиция от нуля для редактирования, `id` — необязательный идентификатор из ML. Таймкоды `start` и `end` передаются в секундах и могут быть `null`.
+
+```json
+{
+  "segments": [
+    {"index":0,"id":null,"speaker":"Анна","start":1.125,"end":3.5,"text":"Обсудили сроки."}
+  ]
+}
+```
+
+Передайте в `PATCH /api/v1/audio/{id}/transcript` от 1 до 500 изменённых сегментов, каждый с уникальным `index` и полным новым `text` длиной до 10 000 символов. Чтобы сохранить имя спикера, передайте текущее значение. `null`, пустой или пропущенный `speaker` убирает имя. Максимальная длина имени — 255 символов.
+
+```json
+{"segments":[{"index":0,"speaker":"Анна","text":"Согласовали выпуск на пятницу."}]}
+```
+
+Ответ `200` имеет ту же форму, что и GET. Правки сразу отражаются в поиске, в JSON-результате и в экспорте. Таймкоды, анализ и порядок сегментов сохраняются. При отсутствии транскрипта сервер возвращает `409`.
+
+`GET /api/v1/audio/{id}/transcript/export?format=srt` возвращает вложение с исправленным текстом. Доступны `txt`, `srt` и `vtt`. Имя вложения передаётся в `Content-Disposition`. При экспорте субтитров сегменты без пригодных таймкодов пропускаются.
 
 ## Результат
 
 `GET /api/v1/audio/{id}/result` возвращает attachment с `Content-Type: application/json`.
 
 - `200` — результат готов;
-- `409` — обработка ещё не завершена;
+- `409` — у файла пока нет сохранённого результата. Если карточка в статусе `FAILED`, покажите `errorMessage`;
 - `404` — файл не существует или принадлежит другому пользователю.
 
 ```ts
-export async function downloadResult(id: string): Promise<void> {
+export async function downloadResult(audio: AudioFile): Promise<void> {
   const response = await fetch(
-    `http://localhost:8081/api/v1/audio/${id}/result`,
+    `http://localhost:8081/api/v1/audio/${audio.id}/result`,
     { credentials: "include" },
   );
   if (!response.ok) throw new Error(`result: ${response.status}`);
@@ -203,7 +392,7 @@ export async function downloadResult(id: string): Promise<void> {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "audio-result.json";
+  link.download = audio.resultFilename ?? "audio-result.json";
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -213,7 +402,7 @@ export async function downloadResult(id: string): Promise<void> {
 
 ```json
 {
-  "jobId": "7747f2c4-c6c0-4b48-9e80-724bb8a85938",
+  "jobId": "99237d90-40b0-46a4-a4bf-1604eb07c56f",
   "recordId": "a96725b4-df5e-41bb-92c3-3ec3786f8621",
   "status": "COMPLETED",
   "transcript": {
@@ -237,17 +426,41 @@ export async function downloadResult(id: string): Promise<void> {
 }
 ```
 
-`transcript` или `analysis` могут быть `null`, если соответствующая обработка не запрашивалась или не вернула данные.
+`jobId` — идентификатор задания ML-сервиса (`processingJobId` в карточке). `start` и `end` обозначают границы сегмента в секундах. `transcript` или `analysis` могут быть `null`, если соответствующая обработка не запрашивалась или не вернула данные. У задачи без исполнителя `assignee` равен `null`.
 
-## Полнотекстовый поиск по аудиотеке
+## Поиск по аудиотеке
 
-`GET /api/v1/audio/search?q=план+релиза&offset=0` ищет по тексту транскриптов и анализа во всех обработанных аудиофайлах текущего пользователя. Передавайте `q` через URL-кодирование. Поиск учитывает формы русских слов. Все значимые слова запроса должны встречаться в одном результате.
+`GET /api/v1/audio/search?q=...` ищет по всей аудиотеке текущего пользователя. У поиска два условия совпадения. Файл попадает в выдачу, если выполняется хотя бы одно из них.
 
-`200 OK` возвращает массив тех же объектов, что и `GET /api/v1/audio`, отсортированный по релевантности. Если совпадений нет, вернётся `[]`. Запрос возвращает до 50 файлов. Для следующей страницы увеличьте `offset` на 50. По умолчанию `offset` равен `0`.
+- **Название и исходное имя.** В `title` и `originalFilename` ищется вся строка запроса подряд, без учёта регистра. Например, `релиз` находит `Созвон по РЕЛИЗУ.wav`, а `.wav` находит имена с этой подстрокой. Символы `%` и `_` ищутся буквально. По названию и имени доступны и файлы без готового результата.
+- **Содержимое.** Все значимые слова запроса должны встречаться в транскрипте и анализе одного файла. Поиск учитывает формы русских слов. Например, `план релиза` может найти `meeting.m4a` по фразе «обсудили планы релиза».
 
-`q` обязателен и должен содержать от 1 до 200 символов после удаления пробелов по краям. Пустой или слишком длинный запрос и отрицательный `offset` дают `400`. Запрос без авторизации даёт `401`.
+Сначала возвращаются точные совпадения названия или исходного имени целиком, затем частичные совпадения, затем совпадения только по содержимому. В каждой группе порядок уточняется по релевантности текста, затем по убыванию даты загрузки и по UUID. Файл возвращается один раз. `folderId`, `tagId` и `sort` применяются к `GET /api/v1/audio` для просмотра списка.
 
-Пользовательской истории поисковых запросов на сервере нет. Параметр `q` используется для текущего поиска. Результаты поиска всегда упорядочены по релевантности.
+| Параметр | Контракт |
+| --- | --- |
+| `q` | Обязательная строка длиной 1–200 символов после удаления пробелов по краям |
+| `offset` | Целое число от 0, по умолчанию 0. Для следующей страницы прибавьте 50 |
+
+`200 OK` возвращает до 50 объектов `AudioFile`, и при отсутствии совпадений возвращает `[]`. Ответ не содержит общего количества. Если пришло меньше 50 объектов, это последняя страница. При изменении строки начинайте с `offset=0`. Некорректные параметры дают `400`. История поисковых запросов на сервере не хранится.
+
+```ts
+export async function searchAudio(
+  query: string,
+  offset = 0,
+  signal?: AbortSignal,
+): Promise<AudioFile[]> {
+  const params = new URLSearchParams({ q: query, offset: String(offset) });
+  const response = await fetch(`http://localhost:8081/api/v1/audio/search?${params}`, {
+    credentials: "include",
+    signal,
+  });
+  if (!response.ok) throw new Error(`audio/search: ${response.status}`);
+  return response.json();
+}
+```
+
+Передавайте исходную строку в `URLSearchParams`. При поиске по мере ввода отменяйте предыдущий запрос через `AbortController` или игнорируйте устаревший ответ.
 
 ## Папки и теги
 
@@ -269,9 +482,9 @@ export async function downloadResult(id: string): Promise<void> {
 | `PUT` | `/api/v1/audio/folder` | `{ "audioIds": ["uuid"], "folderId": null }` | `200`, обновлённые файлы перемещены в корень |
 | `PUT` | `/api/v1/audio/{id}/tags` | `{ "tagIds": ["uuid"] }` | обновлённый файл |
 
-Передача пустого `tagIds` снимает с файла все теги. Поле `tagIds` обязательно, отсутствующий массив или JSON `null` дают `400`. Для массового перемещения отправляйте непустой `audioIds` и UUID целевой папки или JSON `null` для корня. Если файл или целевая папка недоступны, сервер возвращает `404` и сохраняет прежнее расположение всех файлов. Сопоставляйте элементы ответа по `id`.
+Передача пустого `tagIds` снимает с файла все теги. Поле `tagIds` обязательно, отсутствующий массив или JSON `null` дают `400`. Для массового перемещения отправляйте непустой массив `audioIds`. Повторяющийся UUID обрабатывается один раз. Если файл или целевая папка недоступны, сервер возвращает `404` и сохраняет прежнее расположение всех файлов. Сопоставляйте элементы ответа по `id`.
 
-Для `PATCH` отправляйте `Content-Type: application/json` и имя длиной до 100 символов. Сервер убирает пробелы по краям. Имена сравниваются без учёта регистра в пределах родительской папки или списка тегов аккаунта. Дубликат и попытка удалить папку с подпапками дают `409`. Удаление аудиофайлов этими операциями не выполняется. Чужой, отсутствующий или уже удалённый объект даёт `404`.
+При создании и переименовании отправляйте `Content-Type: application/json` и непустое имя длиной до 100 символов. Сервер убирает пробелы по краям. Имена сравниваются без учёта регистра в пределах родительской папки или списка тегов аккаунта. Дубликат и попытка удалить папку с подпапками дают `409`. При удалении папки или тега аудиофайлы остаются в библиотеке. Чужой, отсутствующий или уже удалённый объект даёт `404`.
 
 ### JSON папки и навигация по вложенным папкам
 
@@ -367,7 +580,7 @@ const childFolders = folders.filter(folder => folder.parentId === openedFolderId
 
 ### Перемещение файлов и назначение тегов
 
-Отправьте `PUT /api/v1/audio/{id}/folder` с UUID целевой папки. Для корня используйте `{"folderId":null}`. Ответ `200` содержит обновлённый `AudioFile`.
+Отправьте `PUT /api/v1/audio/{id}/folder` с UUID целевой папки. В одиночном и массовом запросе для корня используйте `"folderId": null` или опустите поле `folderId`. Ответ одиночного запроса `200` содержит обновлённый `AudioFile`.
 
 ```json
 {"folderId":"6de80c36-6c03-4a2e-8c03-57f8f1bf1b6b"}
@@ -388,6 +601,26 @@ const childFolders = folders.filter(folder => folder.parentId === openedFolderId
 {"tagIds":["0fc4a6d0-00c8-4fed-81bb-2c9f0639525e"]}
 ```
 
+Пример массового перемещения из браузера.
+
+```ts
+export async function moveAudioBatch(
+  audioIds: string[],
+  folderId: string | null,
+): Promise<AudioFile[]> {
+  const response = await fetch("http://localhost:8081/api/v1/audio/folder", {
+    method: "PUT",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ audioIds, folderId }),
+  });
+  if (!response.ok) throw new Error(`audio/folder: ${response.status}`);
+  return response.json();
+}
+```
+
+При успешном изменении папки или тегов обновите карточку и затронутые списки. После `DELETE` пропустите разбор JSON, поскольку `204` приходит без тела.
+
 ## Ошибки
 
 Frontend должен в первую очередь обрабатывать HTTP status; стабильная JSON-схема тела ошибки пока не является частью контракта.
@@ -398,12 +631,15 @@ Frontend должен в первую очередь обрабатывать HT
 | `401` | очистить локального пользователя и предложить login |
 | `404` | объект отсутствует или недоступен текущему пользователю |
 | `409` | конфликт имени, папка содержит подпапки или результат ещё не готов |
-| `413` | файл превышает лимит backend |
+| `413` | файл или весь multipart-запрос превышает лимит бэкенда |
 | `415` | неподдерживаемый `Content-Type` |
+| `416` | проверьте диапазон исходного аудио и размер файла из `Content-Range` |
 | `502` | ML-сервис недоступен; можно предложить повторить позже |
 | `503` | circuit breaker временно остановил обращения к ML-сервису |
 
 ## CORS
 
 Для cookie-flow origin frontend должен входить в `CORS_ALLOWED_ORIGINS`; wildcard с credentials не поддерживается. Во всех `fetch` используйте `credentials: "include"`.
+
+Origin включает схему, хост и порт, например `http://localhost:3000`. Для разрешённых origin доступны заголовки `Accept-Ranges`, `Content-Range` и `Content-Disposition`.
 

@@ -80,7 +80,6 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
     operations-sorter: method
-    tags-sorter: alpha
     doc-expansion: none
     filter: true
     try-it-out-enabled: true

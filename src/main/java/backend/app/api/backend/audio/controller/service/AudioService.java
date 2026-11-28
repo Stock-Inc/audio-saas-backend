@@ -18,7 +18,9 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 @Slf4j
 @Service
@@ -28,6 +30,7 @@ public class AudioService {
     private final AudioUploadRepository repository;
     private final AudioProcessorClient processorClient;
     private final TransactionTemplate transactionTemplate;
+    private final AudioOriginalStorage originalStorage;
 
     public AudioUploadResponse upload(
             AudioProcessingMetadata metadata,
@@ -145,9 +148,14 @@ public class AudioService {
                 .originalFilename(validated.filename())
                 .contentType(validated.mediaType().toString())
                 .sizeBytes(file.getSize())
+                .originalAvailable(true)
                 .build();
 
-        return repository.save(audio);
+        return transactionTemplate.execute(status -> {
+            AudioUpload saved = repository.saveAndFlush(audio);
+            originalStorage.store(saved.getId(), file);
+            return saved;
+        });
     }
 
     private AudioUpload forwardAudio(
@@ -166,10 +174,8 @@ public class AudioService {
                     audio.getRecordId()
             );
 
-            AudioUpload current = repository.findById(audio.getId())
-                    .orElse(audio);
-            current.markForwarded(job.jobId());
-            repository.save(current);
+            AudioUpload current = updateUpload(audio.getId(), upload -> upload.markForwarded(job.jobId()))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Audio file not found"));
 
             log.info(
                     "Audio upload forwarded: uploadId={}",
@@ -184,8 +190,7 @@ public class AudioService {
                     audio.getId()
             );
 
-            audio.markFailed("Audio processor temporarily unavailable");
-            repository.save(audio);
+            updateUpload(audio.getId(), upload -> upload.markFailed("Audio processor temporarily unavailable"));
 
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
@@ -200,8 +205,7 @@ public class AudioService {
                     exception
             );
 
-            audio.markFailed("Failed to forward audio");
-            repository.save(audio);
+            updateUpload(audio.getId(), upload -> upload.markFailed("Failed to forward audio"));
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
@@ -209,6 +213,13 @@ public class AudioService {
                     exception
             );
         }
+    }
+
+    private Optional<AudioUpload> updateUpload(UUID id, Consumer<AudioUpload> update) {
+        return transactionTemplate.execute(status -> repository.lockById(id).map(audio -> {
+            update.accept(audio);
+            return audio;
+        }));
     }
 
     private record ValidatedFile(

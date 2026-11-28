@@ -93,27 +93,40 @@ Button(onClick = {
 
 Все запросы из таблицы требуют Bearer access token. Для `POST`, `PATCH` и `PUT` с JSON отправляйте `Content-Type: application/json`. Загрузка аудио использует `multipart/form-data`. Идентификаторы в путях и фильтрах передаются как UUID.
 
-| Метод и путь | Успешный ответ |
-| --- | --- |
-| `GET /api/v1/auth/me` | `200`, текущий пользователь |
-| `GET /api/v1/audio?folderId=…&tagId=…&sort=…` | `200`, массив файлов |
-| `GET /api/v1/audio/search?q=…&offset=…` | `200`, массив файлов по релевантности |
-| `GET /api/v1/audio/{id}` | `200`, метаданные файла |
-| `POST /api/v1/audio` | `202`, идентификаторы и статус загрузки |
-| `GET /api/v1/audio/{id}/result` | `200`, JSON-вложение |
-| `GET /api/v1/folders` | `200`, плоский список папок по имени |
-| `GET /api/v1/folders/null/children` | `200`, папки верхнего уровня по имени |
-| `GET /api/v1/folders/{id}/children` | `200`, непосредственные подпапки по имени |
-| `POST /api/v1/folders` | `201`, созданная папка |
-| `PATCH /api/v1/folders/{id}` | `200`, переименованная папка |
-| `DELETE /api/v1/folders/{id}` | `204`, без тела |
-| `GET /api/v1/tags` | `200`, массив тегов по имени |
-| `POST /api/v1/tags` | `201`, созданный тег |
-| `PATCH /api/v1/tags/{id}` | `200`, переименованный тег |
-| `DELETE /api/v1/tags/{id}` | `204`, без тела |
-| `PUT /api/v1/audio/{id}/folder` | `200`, обновлённый файл |
-| `PUT /api/v1/audio/folder` | `200`, массив обновлённых файлов |
-| `PUT /api/v1/audio/{id}/tags` | `200`, обновлённый файл |
+При отсутствии действующей авторизации все маршруты возвращают `401`. В последней колонке указаны дополнительные прикладные ошибки.
+
+| Метод и путь | Метод Retrofit | Успешный ответ | Прикладные ошибки |
+| --- | --- | --- | --- |
+| `GET /api/v1/auth/me` | `me()` | `200`, текущий пользователь | — |
+| `GET /api/v1/audio?folderId=…&tagId=…&sort=…` | `audio(folderId, tagId, sort)` | `200`, массив файлов | `400` |
+| `GET /api/v1/audio/search?q=…&offset=…` | `search(query, offset)` | `200`, до 50 файлов по имени или содержимому | `400` |
+| `GET /api/v1/audio/{id}` | `audioDetails(id)` | `200`, метаданные файла | `400`, `404` |
+| `PATCH /api/v1/audio/{id}` | `renameAudio(id, body)` | `200`, обновлённый файл | `400`, `404` |
+| `DELETE /api/v1/audio/{id}` | `trashAudio(id)` | `204`, без тела | `400`, `404` |
+| `GET /api/v1/audio/trash` | `trash()` | `200`, список удалённых файлов | — |
+| `POST /api/v1/audio/trash` | `trashAudioBatch(body)` | `204`, без тела | `400`, `404` |
+| `POST /api/v1/audio/trash/restore` | `restoreAudioBatch(body)` | `200`, массив восстановленных файлов | `400`, `404` |
+| `POST /api/v1/audio/{id}/restore` | `restoreAudio(id)` | `200`, восстановленный файл | `400`, `404` |
+| `POST /api/v1/audio` | `upload(file, options)` | `202`, идентификаторы и статус загрузки | `400`, `413`, `415`, `502`, `503` |
+| `GET /api/v1/audio/{id}/result` | `result(id)` | `200`, JSON-вложение | `400`, `404`, `409` |
+| `GET /api/v1/audio/{id}/original` | `original(id, range)` | `200` или `206`, байты аудио | `400`, `404`, `416` |
+| `HEAD /api/v1/audio/{id}/original` | `originalHeaders(id)` | `200`, метаданные потока в заголовках | `400`, `404` |
+| `GET /api/v1/audio/{id}/transcript` | `transcript(id)` | `200`, сегменты | `400`, `404`, `409` |
+| `PATCH /api/v1/audio/{id}/transcript` | `editTranscript(id, body)` | `200`, обновлённые сегменты | `400`, `404`, `409` |
+| `GET /api/v1/audio/{id}/transcript/export` | `exportTranscript(id, format)` | `200`, вложение TXT, SRT или VTT | `400`, `404`, `409` |
+| `GET /api/v1/folders` | `folders()` | `200`, плоский список папок по имени | — |
+| `GET /api/v1/folders/null/children` | `children("null")` | `200`, папки верхнего уровня по имени | — |
+| `GET /api/v1/folders/{id}/children` | `children(id)` | `200`, непосредственные подпапки по имени | `400`, `404` |
+| `POST /api/v1/folders` | `createFolder(body)` | `201`, созданная папка | `400`, `404`, `409` |
+| `PATCH /api/v1/folders/{id}` | `renameFolder(id, body)` | `200`, переименованная папка | `400`, `404`, `409` |
+| `DELETE /api/v1/folders/{id}` | `deleteFolder(id)` | `204`, без тела | `400`, `404`, `409` |
+| `GET /api/v1/tags` | `tags()` | `200`, массив тегов по имени | — |
+| `POST /api/v1/tags` | `createTag(body)` | `201`, созданный тег | `400`, `409` |
+| `PATCH /api/v1/tags/{id}` | `renameTag(id, body)` | `200`, переименованный тег | `400`, `404`, `409` |
+| `DELETE /api/v1/tags/{id}` | `deleteTag(id)` | `204`, без тела | `400`, `404` |
+| `PUT /api/v1/audio/{id}/folder` | `moveAudio(id, body)` | `200`, обновлённый файл | `400`, `404` |
+| `PUT /api/v1/audio/folder` | `moveAudioBatch(body)` | `200`, массив обновлённых файлов | `400`, `404` |
+| `PUT /api/v1/audio/{id}/tags` | `replaceTags(id, body)` | `200`, обновлённый файл | `400`, `404` |
 
 Интерфейс использует Retrofit, OkHttp и JSON-конвертер. При создании Retrofit укажите базовый URL с завершающим `/` и подключите конвертер для Kotlin DTO, например Moshi с `KotlinJsonAdapterFactory`. Передайте свежий access token через OkHttp interceptor, который добавляет заголовок `Authorization` для origin API. Для методов, возвращающих DTO или `Unit`, HTTP-ошибка приходит как `HttpException`. Метод загрузки результата возвращает `Response<ResponseBody>`, чтобы можно было прочитать заголовки и проверить код до чтения потока. [Retrofit](https://github.com/square/retrofit) · [Настройка Kotlin-моделей в Moshi](https://github.com/square/moshi#kotlin)
 
@@ -144,6 +157,24 @@ interface SonoraApi {
     @GET("api/v1/audio/{id}")
     suspend fun audioDetails(@Path("id") id: String): AudioFileDto
 
+    @PATCH("api/v1/audio/{id}")
+    suspend fun renameAudio(@Path("id") id: String, @Body body: AudioTitleBody): AudioFileDto
+
+    @DELETE("api/v1/audio/{id}")
+    suspend fun trashAudio(@Path("id") id: String)
+
+    @GET("api/v1/audio/trash")
+    suspend fun trash(): List<TrashedAudioDto>
+
+    @POST("api/v1/audio/trash")
+    suspend fun trashAudioBatch(@Body body: AudioIdsBody)
+
+    @POST("api/v1/audio/trash/restore")
+    suspend fun restoreAudioBatch(@Body body: AudioIdsBody): List<AudioFileDto>
+
+    @POST("api/v1/audio/{id}/restore")
+    suspend fun restoreAudio(@Path("id") id: String): AudioFileDto
+
     @Multipart
     @POST("api/v1/audio")
     suspend fun upload(
@@ -154,6 +185,26 @@ interface SonoraApi {
     @Streaming
     @GET("api/v1/audio/{id}/result")
     suspend fun result(@Path("id") id: String): Response<ResponseBody>
+
+    @Streaming
+    @GET("api/v1/audio/{id}/original")
+    suspend fun original(
+        @Path("id") id: String,
+        @Header("Range") range: String? = null,
+    ): Response<ResponseBody>
+
+    @HEAD("api/v1/audio/{id}/original")
+    suspend fun originalHeaders(@Path("id") id: String): Response<Void>
+
+    @GET("api/v1/audio/{id}/transcript")
+    suspend fun transcript(@Path("id") id: String): TranscriptDto
+
+    @PATCH("api/v1/audio/{id}/transcript")
+    suspend fun editTranscript(@Path("id") id: String, @Body body: EditTranscriptBody): TranscriptDto
+
+    @Streaming
+    @GET("api/v1/audio/{id}/transcript/export")
+    suspend fun exportTranscript(@Path("id") id: String, @Query("format") format: String): Response<ResponseBody>
 
     @GET("api/v1/folders")
     suspend fun folders(): List<FolderDto>
@@ -194,6 +245,10 @@ interface SonoraApi {
 
 data class CreateFolderBody(val name: String, val parentId: String? = null)
 data class NameBody(val name: String)
+data class AudioTitleBody(val title: String)
+data class AudioIdsBody(val audioIds: List<String>)
+data class EditTranscriptBody(val segments: List<SegmentEdit>)
+data class SegmentEdit(val index: Int, val text: String, val speaker: String?)
 data class MoveAudioBody(val folderId: String?)
 data class BulkMoveAudioBody(val audioIds: List<String>, val folderId: String?)
 data class SetTagsBody(val tagIds: List<String>)
@@ -203,7 +258,7 @@ enum class AudioSort { NEWEST, OLDEST, NAME_ASC, NAME_DESC, SIZE_ASC, SIZE_DESC 
 
 ## Kotlin-модели ответов
 
-UUID и даты ISO 8601 можно принять как строки. Размеры передаются в байтах и помещаются в Kotlin `Long`.
+UUID и даты ISO 8601 в UTC можно принять как строки. Размеры передаются в байтах и помещаются в Kotlin `Long`. Используйте `AudioFileDto.id` для операций с записью, `title` для заголовка, `originalAvailable` для доступности плеера и `resultFilename` для имени скачиваемого JSON. У файла в корне `folder` равен `null`, у файла без тегов `tags` содержит пустой массив.
 
 ```kotlin
 data class UserDto(val id: String, val username: String?, val email: String?)
@@ -223,6 +278,8 @@ data class AudioFileDto(
     val recordId: String,
     val processingJobId: String?,
     val originalFilename: String,
+    val title: String,
+    val originalAvailable: Boolean,
     val contentType: String,
     val sizeBytes: Long,
     val status: AudioStatus,
@@ -266,10 +323,10 @@ data class TagDto(val id: String, val name: String, val createdAt: String)
 | `folderId=<uuid>` | Только файлы указанной папки |
 | `tagId=<uuid>` | Только файлы с тегом. Можно сочетать с любым значением `folderId` |
 | `sort=NEWEST` или `OLDEST` | По времени загрузки. По умолчанию `NEWEST` |
-| `sort=NAME_ASC` или `NAME_DESC` | По имени без учёта регистра |
+| `sort=NAME_ASC` или `NAME_DESC` | По отображаемому названию без учёта регистра |
 | `sort=SIZE_ASC` или `SIZE_DESC` | По размеру в байтах |
 
-При равных значениях сортировки порядок определяется UUID файла. Некорректный UUID или неизвестный `sort` дают `400`. Если фильтры не нашли файлов, сервер возвращает `200` и `[]`.
+Список возвращается целиком. При равных значениях сортировки порядок определяется UUID файла. Некорректный UUID или неизвестный `sort` дают `400`. Если фильтры не нашли файлов, сервер возвращает `200` и `[]`, в том числе для корректного UUID папки или тега, недоступного пользователю. Для `audioDetails(id)` недоступный ID файла даёт `404`.
 
 Для экрана папки запросите её непосредственные подпапки и файлы. Используйте строку `"null"` в Retrofit для корня. Kotlin-значение `null` в `@Query` убирает параметр из URL.
 
@@ -280,12 +337,27 @@ val nestedFolders = api.children(openedFolderId)
 val folderFiles = api.audio(folderId = openedFolderId, tagId = selectedTagId)
 ```
 
-`GET /api/v1/audio/search` ищет по транскриптам и анализу во всей аудиотеке пользователя. Все значимые слова должны встречаться в одном результате. Сервер возвращает до 50 файлов по релевантности. Передавайте `q` длиной 1–200 символов после удаления пробелов по краям и неотрицательный `offset` (по умолчанию `0`). Для следующей страницы прибавляйте 50, при изменении запроса начинайте с 0. Retrofit кодирует `q` при передаче через `@Query`. Историю поисковых строк при необходимости хранит клиент.
+### Поиск по названию, имени и содержимому
+
+`GET /api/v1/audio/search` ищет во всей аудиотеке текущего пользователя. Для просмотра отдельной папки или тега используйте фильтры `audio()`.
+
+- По названию и имени ищется непрерывная подстрока в `title` и `originalFilename` без учёта регистра. Запрос `релиз` находит `Созвон по РЕЛИЗУ.wav`, в том числе пока результат обработки ещё недоступен. Расширение входит в исходное имя, символы `%` и `_` ищутся буквально.
+- По содержимому ищутся все значимые слова запроса в транскрипте и анализе одного файла. Учитываются формы русских слов. Запрос `план релиза` может найти файл `meeting.m4a` по тексту «обсудили планы релиза».
+
+Выдача начинается с точных совпадений названия или исходного имени целиком. Далее идут частичные совпадения и совпадения только по содержимому. Внутри каждой группы учитываются релевантность текста, дата загрузки от новой к старой и UUID. Файл возвращается один раз.
+
+`q` обязателен и должен содержать 1–200 символов после удаления пробелов по краям. `offset` — целое число от нуля, по умолчанию `0`. Ошибка в любом из этих параметров даёт `400`. Передавайте обычную строку в `search()`, Retrofit кодирует её через `@Query`.
 
 ```kotlin
-val firstPage = api.search("план релиза")
-val secondPage = api.search("план релиза", offset = 50)
+val matchesByExtension = api.search(".wav")
+val query = "план релиза"
+val firstPage = api.search(query)
+val nextPage = if (firstPage.size == 50) api.search(query, offset = 50) else emptyList()
 ```
+
+Ответ `200` содержит от 0 до 50 объектов. Общего количества в ответе нет. Для каждой следующей страницы прибавляйте 50 к `offset`. При изменении строки сбросьте выдачу и начните с нуля. В Compose отменяйте предыдущую загрузку при смене строки, чтобы старый ответ не заменил новый. История поисковых запросов на сервере не хранится.
+
+### Пример метаданных файла
 
 Пример ответа `GET /api/v1/audio/{id}`. Список, поиск и массовое перемещение возвращают массив объектов той же формы.
 
@@ -296,6 +368,8 @@ val secondPage = api.search("план релиза", offset = 50)
   "recordId": "a96725b4-df5e-41bb-92c3-3ec3786f8621",
   "processingJobId": "99237d90-40b0-46a4-a4bf-1604eb07c56f",
   "originalFilename": "interview.m4a",
+  "title": "Интервью",
+  "originalAvailable": true,
   "contentType": "audio/mp4",
   "sizeBytes": 248000,
   "status": "FORWARDED",
@@ -309,6 +383,57 @@ val secondPage = api.search("план релиза", offset = 50)
   "updatedAt": "2026-11-18T09:00:01Z"
 }
 ```
+
+## Переименование, транскрипт и плеер
+
+`api.renameAudio(id, AudioTitleBody("Встреча по запуску"))` возвращает обновлённый файл. До переименования `title` совпадает с `originalFilename`. Принимается название длиной от 1 до 255 символов, с удалением пробелов по краям. Сортировка `NAME_ASC` и `NAME_DESC` использует `title`.
+
+```kotlin
+data class TranscriptDto(val segments: List<TranscriptSegmentDto>)
+data class TranscriptSegmentDto(
+    val index: Int,
+    val id: Int?,
+    val speaker: String?,
+    val start: Double?,
+    val end: Double?,
+    val text: String,
+)
+
+val segment = api.transcript(audio.id).segments.first()
+val edited = api.editTranscript(
+    audio.id,
+    EditTranscriptBody(listOf(SegmentEdit(segment.index, "Согласовали сроки.", segment.speaker))),
+)
+```
+
+Используйте `index`, чтобы отправить до 500 изменённых сегментов за запрос. Указанные индексы должны быть уникальными. Для каждого сегмента укажите полный текст до 10 000 символов и имя спикера до 255 символов. `null`, пустое или опущенное имя очищает спикера. Правки видны в поиске, JSON-результате и экспорте. При отсутствии транскрипта сервер возвращает `409`.
+
+`api.exportTranscript(id, "srt")` возвращает вложение в UTF-8. Доступны форматы `txt`, `srt`, `vtt`. Используйте имя из `Content-Disposition` и потоковое сохранение через `ResponseBody`. В субтитры попадают сегменты с пригодными таймкодами.
+
+Показывайте плеер при `originalAvailable = true`. Подайте URL `/api/v1/audio/{id}/original` в Media3 и настройте источник данных на добавление свежего Bearer-токена к каждому запросу, включая запросы перемотки. Для перехода к сегменту передайте `(start * 1000).roundToLong()` в `player.seekTo`, если `start` есть. Таймкоды в API указаны в секундах, плеер принимает миллисекунды.
+
+`api.original(id, "bytes=0-4095")` даёт `206` и `Content-Range`, а `api.originalHeaders(id)` возвращает длину файла без тела. При отсутствии диапазона сервер отвечает `200` с полным содержимым. При недоступном диапазоне ответ `416` содержит актуальный размер в `Content-Range`. У записей, загруженных до появления хранения, `originalAvailable = false`. [Примеры JSON и HTTP](frontend-api.md#плеер-и-таймкоды).
+
+## Корзина
+
+По кнопке «Удалить» вызовите `api.trashAudio(id)`. После ответа `204` уберите карточку из библиотеки и результатов поиска. Повторное удаление возвращает `204` до истечения срока и сохраняет дату первого удаления. Карточка, скачивание результата и изменение папки или тегов для файла в корзине возвращают `404`.
+
+```kotlin
+data class TrashedAudioDto(
+    val audio: AudioFileDto,
+    val deletedAt: String,
+    val expiresAt: String,
+)
+
+val items = api.trash()
+val restored = api.restoreAudio(selectedItem.audio.id)
+```
+
+`api.trash()` возвращает файлы текущего пользователя, начиная с недавно удалённых, или пустой массив. Поля `deletedAt` и `expiresAt` содержат даты ISO 8601 в UTC. В течение 30 суток запись можно восстановить в прежнюю папку или в корень, если папку удалили. Восстановление возвращает оригинал при его наличии, отредактированный результат и действующие теги. После истечения срока файл исчезает из корзины, восстановление возвращает `404`, а фоновая очистка удаляет запись, результат и байты оригинала из базы.
+
+`api.trashAudioBatch(AudioIdsBody(ids))` и `api.restoreAudioBatch(AudioIdsBody(ids))` принимают от 1 до 100 уникальных ID. Повторы учитываются один раз. Если хотя бы один файл недоступен для выбранного действия, весь запрос возвращает `404`, и состояние файлов сохраняется. При успешном восстановлении сопоставляйте элементы ответа по `id`.
+
+[Пример JSON корзины](frontend-api.md#корзина).
 
 ## Папки, теги и перемещение файлов
 
@@ -400,7 +525,7 @@ val secondPage = api.search("план релиза", offset = 50)
 {"folderId":"6de80c36-6c03-4a2e-8c03-57f8f1bf1b6b"}
 ```
 
-`PUT /api/v1/audio/folder` перемещает непустой набор файлов. В примере файлы перемещаются в корень. Если хотя бы один файл или целевая папка недоступны, сервер отвечает `404` и сохраняет прежнее расположение всех файлов. Сопоставляйте объекты в ответе по `id`.
+`PUT /api/v1/audio/folder` принимает непустой массив `audioIds`. Повторяющийся UUID обрабатывается один раз. Для корня передайте `folderId: null` или опустите это поле. Если хотя бы один файл или целевая папка недоступны, сервер отвечает `404` и сохраняет прежнее расположение всех файлов. У одиночного перемещения ответ `200` содержит один `AudioFileDto`, у массового — массив. Сопоставляйте объекты в массиве по `id`.
 
 ```json
 {
@@ -409,7 +534,7 @@ val secondPage = api.search("план релиза", offset = 50)
 }
 ```
 
-`PUT /api/v1/audio/{id}/tags` полностью заменяет набор тегов. Для очистки отправьте `{"tagIds":[]}`. Поле `tagIds` обязательно. Если какой-либо тег недоступен, сервер вернёт `404`.
+`PUT /api/v1/audio/{id}/tags` полностью заменяет набор тегов. Для очистки отправьте `{"tagIds":[]}`. Поле `tagIds` обязательно. При недоступном файле или теге сервер вернёт `404`. Ответ `200` содержит обновлённый `AudioFileDto`.
 
 ```json
 {"tagIds":["0fc4a6d0-00c8-4fed-81bb-2c9f0639525e"]}
@@ -424,6 +549,8 @@ api.replaceTags(audioId, SetTagsBody(listOf(tagId)))
 api.replaceTags(audioId, SetTagsBody(emptyList()))
 ```
 
+Проверьте ответ после перемещения или обновления тегов и обновите затронутые списки. При смене папки файл может исчезнуть из текущего списка, а при замене тегов может перестать подходить под активный фильтр.
+
 ## Загрузка, обработка и результат
 
 1. Выберите файл через Storage Access Framework, например `ActivityResultContracts.OpenDocument()` с `audio/*`. Используйте `ContentResolver` для чтения `content://` URI. Для фоновой загрузки после перезапуска сохраните разрешение на чтение URI или скопируйте файл в приватный кэш.
@@ -432,6 +559,8 @@ api.replaceTags(audioId, SetTagsBody(emptyList()))
 4. После `COMPLETED` загрузите результат авторизованным запросом `GET /api/v1/audio/{id}/result`.
 
 ### Multipart-запрос из Kotlin
+
+Файл должен быть непустым. Бэкенд сохраняет последний компонент исходного имени длиной до 255 символов. `options` должен быть JSON-объектом. Бэкенд передаёт его в ML-сервис. В примере запрашиваются диаризация, сводка и задачи.
 
 В примере `cachedAudioFile` содержит копию файла, полученного через `ContentResolver`. Передайте имя исходного файла из метаданных URI и MIME-тип провайдера, если он доступен.
 
@@ -467,7 +596,7 @@ val accepted = api.upload(filePart, optionsPart)
 
 | Статус | Состояние |
 | --- | --- |
-| `RECEIVED` | Бэкенд сохранил файл |
+| `RECEIVED` | Бэкенд зарегистрировал загрузку |
 | `FORWARDED` | ML-сервис принял задание |
 | `PROCESSING` | Обработка продолжается |
 | `COMPLETED` | Результат можно скачать |
@@ -475,7 +604,7 @@ val accepted = api.upload(filePart, optionsPart)
 
 ### Получение результата
 
-`GET /api/v1/audio/{id}/result` возвращает `200` с `Content-Type: application/json` и заголовком `Content-Disposition: attachment` с именем файла. При `409` результат ещё недоступен. Для сохранения через Storage Access Framework используйте имя из `Content-Disposition` или `resultFilename` из карточки. Читайте поток в `Dispatchers.IO` и закрывайте `ResponseBody` после чтения. Поля `transcript` и `analysis` могут быть `null`.
+`GET /api/v1/audio/{id}/result` возвращает `200` с `Content-Type: application/json` и заголовком `Content-Disposition: attachment` с именем файла. `409` означает, что сохранённый результат недоступен. Проверяйте карточку и её `resultAvailable`. Для сохранения через Storage Access Framework используйте имя из `Content-Disposition` или `resultFilename` из карточки. Читайте поток в `Dispatchers.IO` и закрывайте `ResponseBody` после чтения.
 
 ```kotlin
 import android.content.ContentResolver
@@ -523,6 +652,8 @@ suspend fun saveResult(
 }
 ```
 
+В JSON `jobId` соответствует `processingJobId` карточки. Поля `transcript` и `analysis` могут быть `null`, границы сегмента `start` и `end` передаются в секундах. У задачи без исполнителя `assignee` равен `null`.
+
 ## Коды ошибок
 
 Используйте HTTP-статус для обработки ошибок. Формат тела ошибки может меняться.
@@ -535,5 +666,6 @@ suspend fun saveResult(
 | `409` | Различайте по операции занятое имя, подпапки при удалении и недоступный результат |
 | `413` | Размер файла или multipart-запроса превышает лимит |
 | `415` | Проверьте тип содержимого запроса и его частей, в том числе `application/json` для `options` |
+| `416` | Диапазон исходного аудио недоступен. Актуальный размер указан в `Content-Range` |
 | `502` | Сервис обработки недоступен |
 | `503` | Circuit breaker временно остановил обращения к сервису обработки |

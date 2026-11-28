@@ -1,10 +1,13 @@
 package backend.app.api.backend.audio.controller.controller;
 
 import backend.app.api.backend.audio.controller.dto.AudioFileResponse;
+import backend.app.api.backend.audio.controller.dto.AudioIdsRequest;
 import backend.app.api.backend.audio.controller.dto.AudioSort;
+import backend.app.api.backend.audio.controller.dto.AudioTitleRequest;
 import backend.app.api.backend.audio.controller.dto.BulkMoveAudioRequest;
 import backend.app.api.backend.audio.controller.dto.MoveAudioRequest;
 import backend.app.api.backend.audio.controller.dto.SetTagsRequest;
+import backend.app.api.backend.audio.controller.dto.TrashedAudioResponse;
 import backend.app.api.backend.audio.controller.service.AudioLibraryService;
 import backend.app.api.backend.config.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,12 +29,16 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -42,22 +49,105 @@ import java.util.UUID;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/audio")
-@Tag(
-        name = "Аудиотека",
-        description = "Список аудиофайлов, метаданные, результаты, папки и теги"
-)
 @SecurityRequirement(name = OpenApiConfig.SESSION_AUTH)
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
 public class AudioLibraryController {
 
     private final AudioLibraryService libraryService;
 
+    @PatchMapping("/{audioId}")
+    @Tag(name = OpenApiConfig.LIBRARY_TAG)
+    @Operation(summary = "Изменить отображаемое название аудиофайла")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Файл с новым названием"),
+            @ApiResponse(responseCode = "400", description = "Некорректный UUID или название", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content),
+            @ApiResponse(responseCode = "404", description = "Файл недоступен", content = @Content)
+    })
+    public AudioFileResponse rename(@PathVariable UUID audioId, @Valid @RequestBody AudioTitleRequest request,
+                                    Authentication authentication) {
+        return libraryService.renameAudio(authentication.getName(), audioId, request.title());
+    }
+
+    @PostMapping("/trash")
+    @Tag(name = OpenApiConfig.TRASH_TAG)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Переместить несколько файлов в корзину",
+            description = "Весь набор обрабатывается одной операцией. Повторное удаление не продлевает срок.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Все файлы в корзине"),
+            @ApiResponse(responseCode = "400", description = "Некорректный набор ID", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content),
+            @ApiResponse(responseCode = "404", description = "Хотя бы один файл недоступен", content = @Content)
+    })
+    public void deleteBatch(@Valid @RequestBody AudioIdsRequest request, Authentication authentication) {
+        libraryService.trashAudioBatch(authentication.getName(), request.audioIds());
+    }
+
+    @PostMapping("/trash/restore")
+    @Tag(name = OpenApiConfig.TRASH_TAG)
+    @Operation(summary = "Восстановить несколько файлов из корзины",
+            description = "Для восстановления весь набор должен быть доступен в корзине текущего пользователя.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Восстановленные файлы"),
+            @ApiResponse(responseCode = "400", description = "Некорректный набор ID", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content),
+            @ApiResponse(responseCode = "404", description = "Хотя бы один файл недоступен в корзине", content = @Content)
+    })
+    public List<AudioFileResponse> restoreBatch(@Valid @RequestBody AudioIdsRequest request,
+                                                Authentication authentication) {
+        return libraryService.restoreAudioBatch(authentication.getName(), request.audioIds());
+    }
+
+    @DeleteMapping("/{audioId}")
+    @Tag(name = OpenApiConfig.TRASH_TAG)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Переместить аудиофайл в корзину на 30 дней")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Файл в корзине"),
+            @ApiResponse(responseCode = "400", description = "Некорректный UUID", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content),
+            @ApiResponse(responseCode = "404", description = "Файл недоступен", content = @Content)
+    })
+    public void delete(@PathVariable UUID audioId, Authentication authentication) {
+        libraryService.trashAudio(authentication.getName(), audioId);
+    }
+
+    @GetMapping("/trash")
+    @Tag(name = OpenApiConfig.TRASH_TAG, description = "Удаление в корзину и восстановление аудиофайлов")
+    @Operation(summary = "Получить файлы в корзине и сроки их восстановления")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Список файлов, начиная с недавно удалённых"),
+            @ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content)
+    })
+    public List<TrashedAudioResponse> trash(Authentication authentication) {
+        return libraryService.trash(authentication.getName());
+    }
+
+    @PostMapping("/{audioId}/restore")
+    @Tag(name = OpenApiConfig.TRASH_TAG)
+    @Operation(summary = "Восстановить аудиофайл из корзины")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Восстановленный файл"),
+            @ApiResponse(responseCode = "400", description = "Некорректный UUID", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content),
+            @ApiResponse(responseCode = "404", description = "Файл недоступен в корзине", content = @Content)
+    })
+    public AudioFileResponse restore(@PathVariable UUID audioId, Authentication authentication) {
+        return libraryService.restoreAudio(authentication.getName(), audioId);
+    }
+
     @GetMapping("/search")
+    @Tag(name = OpenApiConfig.LIBRARY_TAG)
     @Operation(
-            summary = "Найти аудиофайлы по тексту",
-            description = "Поиск по транскриптам и анализу текущего пользователя. "
-                    + "Все значимые слова должны встречаться в одном результате. "
-                    + "Возвращает до 50 файлов за запрос в порядке релевантности. Для следующей страницы увеличьте offset на 50."
+            summary = "Найти аудиофайлы по названию, имени или содержимому",
+            description = """
+                    Ищет по всей аудиотеке текущего пользователя. Название и исходное имя файла ищутся по подстроке без учёта регистра,
+                    в том числе до завершения обработки. Для совпадения по содержимому все значимые слова должны
+                    встречаться в тексте транскрипта и анализа одного файла.
+                    Сначала идут точные совпадения названия или имени, затем частичные совпадения, затем совпадения только по тексту.
+                    Возвращает до 50 файлов за запрос. Для следующей страницы увеличьте offset на 50.
+                    """
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Найденные файлы или пустой массив"),
@@ -75,6 +165,7 @@ public class AudioLibraryController {
     }
 
     @GetMapping
+    @Tag(name = OpenApiConfig.LIBRARY_TAG, description = "Список, поиск и метаданные аудиофайлов")
     @Operation(
             summary = "Получить аудиотеку",
             description = """
@@ -96,7 +187,7 @@ public class AudioLibraryController {
             @Parameter(
                     description = """
                             NEWEST (по умолчанию) и OLDEST сортируют по дате загрузки.
-                            NAME_ASC и NAME_DESC сортируют по имени без учёта регистра.
+                            NAME_ASC и NAME_DESC сортируют по отображаемому названию без учёта регистра.
                             SIZE_ASC и SIZE_DESC сортируют по размеру в байтах.
                             При равных значениях порядок определяется UUID файла.
                             """,
@@ -121,6 +212,7 @@ public class AudioLibraryController {
     }
 
     @GetMapping("/{audioId}")
+    @Tag(name = OpenApiConfig.LIBRARY_TAG)
     @Operation(summary = "Получить аудиофайл")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Метаданные аудиофайла"),
@@ -137,6 +229,7 @@ public class AudioLibraryController {
     }
 
     @GetMapping("/{audioId}/result")
+    @Tag(name = OpenApiConfig.TRANSCRIPTS_TAG)
     @Operation(
             summary = "Скачать результат обработки",
             description = "Возвращает JSON-файл как attachment. Пока результат недоступен, отвечает 409."
@@ -182,6 +275,7 @@ public class AudioLibraryController {
     }
 
     @PutMapping("/{audioId}/folder")
+    @Tag(name = OpenApiConfig.FOLDERS_TAG)
     @Operation(
             summary = "Переместить файл в папку",
             description = "Передайте UUID целевой папки или JSON null в folderId для перемещения в корень.",
@@ -214,6 +308,7 @@ public class AudioLibraryController {
     }
 
     @PutMapping("/folder")
+    @Tag(name = OpenApiConfig.FOLDERS_TAG)
     @Operation(
             summary = "Переместить несколько файлов",
             description = "Передайте UUID целевой папки или JSON null в folderId для перемещения в корень. "
@@ -248,6 +343,7 @@ public class AudioLibraryController {
     }
 
     @PutMapping("/{audioId}/tags")
+    @Tag(name = OpenApiConfig.TAGS_TAG)
     @Operation(
             summary = "Заменить теги файла",
             description = "Полностью заменяет набор тегов файла переданным массивом. Пустой tagIds удаляет все привязки.",

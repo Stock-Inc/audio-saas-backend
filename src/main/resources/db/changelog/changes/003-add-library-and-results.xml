@@ -6,7 +6,7 @@
             http://www.liquibase.org/xml/ns/dbchangelog
             https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
-    <changeSet id="003-add-library-and-results" author="codex">
+    <changeSet id="003-add-library-and-results" author="bogda">
         <addColumn tableName="audio_uploads">
             <column name="owner_id" type="VARCHAR(255)"/>
             <column name="processing_job_id" type="UUID"/>

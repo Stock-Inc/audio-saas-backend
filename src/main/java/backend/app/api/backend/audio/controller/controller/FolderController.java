@@ -35,7 +35,7 @@ import java.util.UUID;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/folders")
-@Tag(name = "Папки", description = "Пользовательские папки аудиотеки")
+@Tag(name = OpenApiConfig.FOLDERS_TAG, description = "Пользовательские папки и перемещение аудиофайлов")
 @SecurityRequirement(name = OpenApiConfig.SESSION_AUTH)
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
 public class FolderController {

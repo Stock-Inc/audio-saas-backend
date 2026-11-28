@@ -17,5 +17,7 @@
 
     <include file="db/changelog/changes/004-add-nested-folders.xml"/>
     <include file="db/changelog/changes/005-add-audio-text-search.xml"/>
+    <include file="db/changelog/changes/006-add-audio-trash.xml"/>
+    <include file="db/changelog/changes/007-add-audio-titles-and-originals.xml"/>
 
 </databaseChangeLog>

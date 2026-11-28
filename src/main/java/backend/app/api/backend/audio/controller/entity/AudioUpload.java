@@ -3,6 +3,7 @@ package backend.app.api.backend.audio.controller.entity;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.Instant;
@@ -12,6 +13,7 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "audio_uploads")
+@DynamicUpdate
 @Getter
 @Builder
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -36,6 +38,12 @@ public class AudioUpload {
 
     @Column(name = "original_filename", nullable = false, length = 255)
     private String originalFilename;
+
+    @Column(length = 255)
+    private String title;
+
+    @Column(name = "original_available", nullable = false, updatable = false)
+    private boolean originalAvailable;
 
     @Column(name = "content_type", nullable = false, length = 100)
     private String contentType;
@@ -76,6 +84,9 @@ public class AudioUpload {
     @Column(name = "result_data", columnDefinition = "bytea")
     private byte[] resultData;
 
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -83,6 +94,27 @@ public class AudioUpload {
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    public void moveToTrash(Instant deletedAt) {
+        this.deletedAt = deletedAt;
+    }
+
+    public void restoreFromTrash() {
+        deletedAt = null;
+    }
+
+    public String getDisplayTitle() {
+        return title == null ? originalFilename : title;
+    }
+
+    public void rename(String title) {
+        this.title = title;
+    }
+
+    public void replaceResultData(byte[] data) {
+        resultData = data.clone();
+        resultSizeBytes = (long) data.length;
+    }
 
     public void markForwarded(UUID jobId) {
         processingJobId = jobId;
@@ -118,8 +150,7 @@ public class AudioUpload {
         processingJobId = jobId;
         resultFilename = filename;
         resultContentType = contentType;
-        resultData = data.clone();
-        resultSizeBytes = (long) data.length;
+        replaceResultData(data);
         status = AudioStatus.COMPLETED;
         errorMessage = null;
     }

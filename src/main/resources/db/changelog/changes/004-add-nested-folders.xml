@@ -6,7 +6,7 @@
             http://www.liquibase.org/xml/ns/dbchangelog
             https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
 
-    <changeSet id="004-add-nested-folders" author="codex">
+    <changeSet id="004-add-nested-folders" author="bogda">
         <addColumn tableName="audio_folders">
             <column name="parent_id" type="UUID"/>
         </addColumn>

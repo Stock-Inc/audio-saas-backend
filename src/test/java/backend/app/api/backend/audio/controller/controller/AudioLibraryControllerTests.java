@@ -4,6 +4,8 @@ import backend.app.api.backend.audio.controller.dto.AudioSort;
 import backend.app.api.backend.audio.controller.dto.FolderResponse;
 import backend.app.api.backend.audio.controller.dto.TagResponse;
 import backend.app.api.backend.audio.controller.service.AudioLibraryService;
+import backend.app.api.backend.audio.controller.service.AudioOriginalStorage;
+import backend.app.api.backend.audio.controller.service.AudioTranscriptService;
 import backend.app.api.backend.config.OpenApiConfig;
 import backend.app.api.backend.config.SecurityConfig;
 import org.junit.jupiter.api.Test;
@@ -27,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
@@ -47,6 +50,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest({
         AudioLibraryController.class,
+        AudioOriginalController.class,
+        AudioTranscriptController.class,
         FolderController.class,
         TagController.class
 })
@@ -67,6 +72,61 @@ class AudioLibraryControllerTests {
 
     @MockitoBean
     private AudioLibraryService libraryService;
+
+    @MockitoBean
+    private AudioOriginalStorage originalStorage;
+
+    @MockitoBean
+    private AudioTranscriptService transcripts;
+
+    @Test
+    void generatedOpenApiContainsTitleTrashTranscriptAndPlayback() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tags[*].name", contains(
+                        "Аудиотека", "Воспроизведение", "Транскрипты и результаты", "Папки", "Теги", "Корзина")))
+                .andExpect(jsonPath("$.paths['/api/v1/audio'].get.tags", contains("Аудиотека")))
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}'].delete.tags", contains("Корзина")))
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/original'].get.tags",
+                        contains("Воспроизведение")))
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/transcript'].get.tags",
+                        contains("Транскрипты и результаты")))
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/result'].get.tags",
+                        contains("Транскрипты и результаты")))
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/folder'].put.tags", contains("Папки")))
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/tags'].put.tags", contains("Теги")))
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}'].patch.requestBody").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/audio/trash'].post.responses['204']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/audio/trash/restore'].post.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/transcript'].get.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/transcript'].patch.responses['409']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/transcript/export'].get.responses['200']"
+                        + ".content['text/vtt']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/original'].get.responses['206']"
+                        + ".headers['Content-Range']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/original'].head.responses['200']").exists())
+                .andExpect(jsonPath("$.components.schemas.AudioFileResponse.properties.title").exists())
+                .andExpect(jsonPath("$.components.schemas.AudioFileResponse.properties.originalAvailable").exists());
+    }
+
+    @Test
+    void trashRoutesUseAuthenticatedOwner() throws Exception {
+        UUID audioId = UUID.randomUUID();
+
+        mockMvc.perform(delete("/api/v1/audio/{id}", audioId).with(oidcLogin()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/audio/trash").with(oidcLogin()))
+                .andExpect(status().isOk())
+                .andExpect(content().json("[]"));
+        mockMvc.perform(post("/api/v1/audio/{id}/restore", audioId).with(oidcLogin()))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/audio/{id}", audioId))
+                .andExpect(status().isUnauthorized());
+
+        verify(libraryService).trashAudio(eq("user"), eq(audioId));
+        verify(libraryService).trash("user");
+        verify(libraryService).restoreAudio(eq("user"), eq(audioId));
+    }
 
     @Test
     void searchPassesQueryAndOffsetForAuthenticatedUser() throws Exception {

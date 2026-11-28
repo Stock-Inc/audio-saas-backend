@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+    <changeSet id="007-add-audio-titles-and-originals" author="bogda">
+        <addColumn tableName="audio_uploads">
+            <column name="title" type="VARCHAR(255)"/>
+            <column name="original_available" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <createTable tableName="audio_original_chunks">
+            <column name="audio_id" type="UUID"><constraints nullable="false"/></column>
+            <column name="chunk_index" type="INTEGER"><constraints nullable="false"/></column>
+            <column name="data" type="BYTEA"><constraints nullable="false"/></column>
+        </createTable>
+        <addPrimaryKey tableName="audio_original_chunks" columnNames="audio_id,chunk_index"
+                       constraintName="pk_audio_original_chunks"/>
+        <addForeignKeyConstraint baseTableName="audio_original_chunks" baseColumnNames="audio_id"
+                                 referencedTableName="audio_uploads" referencedColumnNames="id"
+                                 constraintName="fk_audio_original_chunks_upload" onDelete="CASCADE"/>
+        <rollback>
+            <dropTable tableName="audio_original_chunks"/>
+            <dropColumn tableName="audio_uploads" columnName="original_available"/>
+            <dropColumn tableName="audio_uploads" columnName="title"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

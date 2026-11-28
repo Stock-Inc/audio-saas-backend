@@ -4,6 +4,7 @@ import backend.app.api.backend.audio.controller.dto.AudioFileResponse;
 import backend.app.api.backend.audio.controller.dto.AudioSort;
 import backend.app.api.backend.audio.controller.dto.FolderResponse;
 import backend.app.api.backend.audio.controller.dto.TagResponse;
+import backend.app.api.backend.audio.controller.dto.TrashedAudioResponse;
 import backend.app.api.backend.audio.controller.entity.AudioFolder;
 import backend.app.api.backend.audio.controller.entity.AudioTag;
 import backend.app.api.backend.audio.controller.entity.AudioUpload;
@@ -13,19 +14,25 @@ import backend.app.api.backend.audio.controller.repository.AudioUploadRepository
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 @Service
 @RequiredArgsConstructor
 public class AudioLibraryService {
+
+    private static final Duration TRASH_RETENTION = Duration.ofDays(30);
 
     private final AudioUploadRepository audioRepository;
     private final AudioFolderRepository folderRepository;
@@ -179,25 +186,25 @@ public class AudioLibraryService {
 
         if (filterByFolder && tagId != null) {
             files = audioRepository
-                    .findDistinctByOwnerIdAndFolderIdAndTagsIdOrderByCreatedAtDesc(
+                    .findDistinctByOwnerIdAndFolderIdAndTagsIdAndDeletedAtIsNullOrderByCreatedAtDesc(
                             ownerId,
                             folderId,
                             tagId
                     );
         } else if (filterByFolder) {
             files = audioRepository
-                    .findAllByOwnerIdAndFolderIdOrderByCreatedAtDesc(
+                    .findAllByOwnerIdAndFolderIdAndDeletedAtIsNullOrderByCreatedAtDesc(
                             ownerId,
                             folderId
                     );
         } else if (tagId != null) {
             files = audioRepository
-                    .findDistinctByOwnerIdAndTagsIdOrderByCreatedAtDesc(
+                    .findDistinctByOwnerIdAndTagsIdAndDeletedAtIsNullOrderByCreatedAtDesc(
                             ownerId,
                             tagId
                     );
         } else {
-            files = audioRepository.findAllByOwnerIdOrderByCreatedAtDesc(
+            files = audioRepository.findAllByOwnerIdAndDeletedAtIsNullOrderByCreatedAtDesc(
                     ownerId
             );
         }
@@ -206,8 +213,8 @@ public class AudioLibraryService {
         Comparator<AudioUpload> order = switch (sort) {
             case NEWEST -> newest;
             case OLDEST -> newest.reversed();
-            case NAME_ASC -> Comparator.comparing(AudioUpload::getOriginalFilename, String.CASE_INSENSITIVE_ORDER);
-            case NAME_DESC -> Comparator.comparing(AudioUpload::getOriginalFilename, String.CASE_INSENSITIVE_ORDER)
+            case NAME_ASC -> Comparator.comparing(AudioUpload::getDisplayTitle, String.CASE_INSENSITIVE_ORDER);
+            case NAME_DESC -> Comparator.comparing(AudioUpload::getDisplayTitle, String.CASE_INSENSITIVE_ORDER)
                     .reversed();
             case SIZE_ASC -> Comparator.comparingLong(AudioUpload::getSizeBytes);
             case SIZE_DESC -> Comparator.comparingLong(AudioUpload::getSizeBytes).reversed();
@@ -238,12 +245,96 @@ public class AudioLibraryService {
     }
 
     @Transactional
+    public AudioFileResponse renameAudio(String ownerId, UUID audioId, String title) {
+        if (title.chars().anyMatch(Character::isISOControl)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid audio title");
+        }
+        AudioUpload audio = requireActiveAudioForUpdate(ownerId, audioId);
+        audio.rename(title.strip());
+        audioRepository.flush();
+        return AudioFileResponse.from(audio);
+    }
+
+    @Transactional
+    public void trashAudio(String ownerId, UUID audioId) {
+        AudioUpload audio = audioRepository.lockByIdAndOwnerId(audioId, ownerId)
+                .orElseThrow(AudioLibraryService::audioNotFound);
+        moveToTrash(audio, Instant.now());
+    }
+
+    @Transactional
+    public void trashAudioBatch(String ownerId, Set<UUID> ids) {
+        List<AudioUpload> files = lockOwnedAudio(ownerId, ids);
+        Instant now = Instant.now();
+        files.forEach(audio -> moveToTrash(audio, now));
+    }
+
+    @Transactional(readOnly = true)
+    public List<TrashedAudioResponse> trash(String ownerId) {
+        return audioRepository.findAllByOwnerIdAndDeletedAtAfterOrderByDeletedAtDescIdAsc(
+                        ownerId, Instant.now().minus(TRASH_RETENTION))
+                .stream()
+                .map(audio -> new TrashedAudioResponse(
+                        AudioFileResponse.from(audio),
+                        audio.getDeletedAt(),
+                        audio.getDeletedAt().plus(TRASH_RETENTION)))
+                .toList();
+    }
+
+    @Transactional
+    public AudioFileResponse restoreAudio(String ownerId, UUID audioId) {
+        AudioUpload audio = audioRepository.lockByIdAndOwnerId(audioId, ownerId)
+                .orElseThrow(AudioLibraryService::audioNotFound);
+        restoreFromTrash(audio, Instant.now());
+        audioRepository.flush();
+        return AudioFileResponse.from(audio);
+    }
+
+    @Transactional
+    public List<AudioFileResponse> restoreAudioBatch(String ownerId, Set<UUID> ids) {
+        List<AudioUpload> files = lockOwnedAudio(ownerId, ids);
+        Instant now = Instant.now();
+        files.forEach(audio -> restoreFromTrash(audio, now));
+        audioRepository.flush();
+        return files.stream().map(AudioFileResponse::from).toList();
+    }
+
+    private List<AudioUpload> lockOwnedAudio(String ownerId, Set<UUID> ids) {
+        List<AudioUpload> files = audioRepository.findAllByIdInAndOwnerIdOrderByIdAsc(ids, ownerId);
+        if (files.size() != ids.size()) {
+            throw audioNotFound();
+        }
+        return files;
+    }
+
+    private static void moveToTrash(AudioUpload audio, Instant now) {
+        if (audio.getDeletedAt() == null) {
+            audio.moveToTrash(now);
+        } else if (!audio.getDeletedAt().plus(TRASH_RETENTION).isAfter(now)) {
+            throw audioNotFound();
+        }
+    }
+
+    private static void restoreFromTrash(AudioUpload audio, Instant now) {
+        if (audio.getDeletedAt() == null || !audio.getDeletedAt().plus(TRASH_RETENTION).isAfter(now)) {
+            throw audioNotFound();
+        }
+        audio.restoreFromTrash();
+    }
+
+    @Scheduled(fixedDelay = 1, timeUnit = TimeUnit.MINUTES)
+    @Transactional
+    public void purgeExpiredTrash() {
+        audioRepository.purgeTrash(Instant.now().minus(TRASH_RETENTION));
+    }
+
+    @Transactional
     public AudioFileResponse move(
             String ownerId,
             UUID audioId,
             UUID folderId
     ) {
-        AudioUpload audio = requireAudio(ownerId, audioId);
+        AudioUpload audio = requireActiveAudioForUpdate(ownerId, audioId);
         audio.moveTo(resolveFolder(ownerId, folderId));
         return AudioFileResponse.from(audioRepository.save(audio));
     }
@@ -254,7 +345,7 @@ public class AudioLibraryService {
             Set<UUID> audioIds,
             UUID folderId
     ) {
-        List<AudioUpload> files = audioRepository.findAllByIdInAndOwnerId(
+        List<AudioUpload> files = audioRepository.findAllByIdInAndOwnerIdAndDeletedAtIsNullOrderByIdAsc(
                 audioIds,
                 ownerId
         );
@@ -280,7 +371,7 @@ public class AudioLibraryService {
             UUID audioId,
             Set<UUID> tagIds
     ) {
-        AudioUpload audio = requireAudio(ownerId, audioId);
+        AudioUpload audio = requireActiveAudioForUpdate(ownerId, audioId);
         List<AudioTag> selected = tagIds.isEmpty()
                 ? List.of()
                 : tagRepository.findAllByIdInAndOwnerId(tagIds, ownerId);
@@ -314,12 +405,19 @@ public class AudioLibraryService {
         );
     }
 
-    private AudioUpload requireAudio(String ownerId, UUID audioId) {
-        return audioRepository.findByIdAndOwnerId(audioId, ownerId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Audio file not found"
-                ));
+    AudioUpload requireAudio(String ownerId, UUID audioId) {
+        return audioRepository.findByIdAndOwnerIdAndDeletedAtIsNull(audioId, ownerId)
+                .orElseThrow(AudioLibraryService::audioNotFound);
+    }
+
+    AudioUpload requireActiveAudioForUpdate(String ownerId, UUID audioId) {
+        return audioRepository.lockByIdAndOwnerId(audioId, ownerId)
+                .filter(audio -> audio.getDeletedAt() == null)
+                .orElseThrow(AudioLibraryService::audioNotFound);
+    }
+
+    private static ResponseStatusException audioNotFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Audio file not found");
     }
 
     private AudioFolder resolveFolder(String ownerId, UUID folderId) {

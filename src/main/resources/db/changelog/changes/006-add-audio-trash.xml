@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="
+            http://www.liquibase.org/xml/ns/dbchangelog
+            https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="006-add-audio-trash" author="bogda">
+        <addColumn tableName="audio_uploads">
+            <column name="deleted_at" type="TIMESTAMP WITH TIME ZONE"/>
+        </addColumn>
+        <sql>
+            CREATE INDEX idx_audio_uploads_deleted_at ON audio_uploads (deleted_at)
+            WHERE deleted_at IS NOT NULL
+        </sql>
+        <rollback>
+            <dropIndex tableName="audio_uploads" indexName="idx_audio_uploads_deleted_at"/>
+            <dropColumn tableName="audio_uploads" columnName="deleted_at"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

@@ -21,6 +21,10 @@ public record AudioFileResponse(
         UUID processingJobId,
         @Schema(description = "Исходное имя файла")
         String originalFilename,
+        @Schema(description = "Отображаемое название. По умолчанию совпадает с исходным именем")
+        String title,
+        @Schema(description = "Доступно ли исходное аудио по /original")
+        boolean originalAvailable,
         @Schema(description = "MIME-тип исходного файла")
         String contentType,
         @Schema(description = "Размер исходного файла в байтах")
@@ -51,6 +55,8 @@ public record AudioFileResponse(
                 audio.getRecordId(),
                 audio.getProcessingJobId(),
                 audio.getOriginalFilename(),
+                audio.getDisplayTitle(),
+                audio.isOriginalAvailable(),
                 audio.getContentType(),
                 audio.getSizeBytes(),
                 audio.getStatus(),

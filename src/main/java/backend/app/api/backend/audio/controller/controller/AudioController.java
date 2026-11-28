@@ -27,7 +27,7 @@ import tools.jackson.databind.JsonNode;
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/audio")
 @Tag(
-        name = "Аудио",
+        name = OpenApiConfig.UPLOAD_TAG,
         description = "Загрузка аудиофайлов и запуск их обработки"
 )
 public class AudioController {

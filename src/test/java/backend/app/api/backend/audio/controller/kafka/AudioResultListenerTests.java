@@ -63,6 +63,24 @@ class AudioResultListenerTests {
         verify(repository).save(audio);
     }
 
+    @Test
+    void redeliveryPreservesCorrectionsToCompletedTranscript() {
+        AudioUploadRepository repository = mock(AudioUploadRepository.class);
+        AudioUpload audio = audio();
+        var listener = new AudioResultListener(repository, JsonMapper.builder().build());
+        when(repository.findByRecordId(RECORD_ID)).thenReturn(Optional.of(audio));
+        listener.consume(completedEvent());
+        byte[] corrected = "{\"transcript\":{\"segments\":[{\"text\":\"Corrected\"}]}}"
+                .getBytes(StandardCharsets.UTF_8);
+        audio.replaceResultData(corrected);
+
+        listener.consume(completedEvent());
+
+        assertEquals(new String(corrected, StandardCharsets.UTF_8),
+                new String(audio.getResultData(), StandardCharsets.UTF_8));
+        verify(repository).save(audio);
+    }
+
     private AudioUpload audio() {
         return AudioUpload.builder()
                 .id(UUID.randomUUID())
