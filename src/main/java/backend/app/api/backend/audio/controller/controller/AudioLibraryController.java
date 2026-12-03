@@ -125,6 +125,19 @@ public class AudioLibraryController {
         return libraryService.trash(authentication.getName());
     }
 
+    @DeleteMapping("/trash")
+    @Tag(name = OpenApiConfig.TRASH_TAG)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Очистить корзину",
+            description = "Безвозвратно удаляет все записи из корзины текущего пользователя, включая просроченные.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Корзина пуста", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content)
+    })
+    public void emptyTrash(Authentication authentication) {
+        libraryService.emptyTrash(authentication.getName());
+    }
+
     @PostMapping("/{audioId}/restore")
     @Tag(name = OpenApiConfig.TRASH_TAG)
     @Operation(summary = "Восстановить аудиофайл из корзины")

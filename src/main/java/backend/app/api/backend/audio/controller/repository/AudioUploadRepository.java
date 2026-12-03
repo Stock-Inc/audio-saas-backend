@@ -41,6 +41,10 @@ public interface AudioUploadRepository
     @Query(value = "DELETE FROM audio_uploads WHERE deleted_at <= :cutoff", nativeQuery = true)
     void purgeTrash(@Param("cutoff") Instant cutoff);
 
+    @Modifying(flushAutomatically = true)
+    @Query(value = "DELETE FROM audio_uploads WHERE owner_id = :ownerId AND deleted_at IS NOT NULL", nativeQuery = true)
+    void purgeTrashByOwnerId(@Param("ownerId") String ownerId);
+
     @Query(value = """
             SELECT audio.*
             FROM audio_uploads audio

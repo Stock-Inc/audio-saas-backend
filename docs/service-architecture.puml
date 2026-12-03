@@ -1,0 +1,98 @@
+@startuml
+!pragma layout smetana
+title Sonora · UML-диаграмма компонентов
+skinparam defaultFontName "Segoe UI"
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam ArrowColor #475569
+skinparam componentStyle uml2
+skinparam component {
+  BackgroundColor #FFFFFF
+  BorderColor #475569
+}
+skinparam database {
+  BackgroundColor #FFFFFF
+  BorderColor #475569
+}
+skinparam package {
+  BorderColor #94A3B8
+}
+
+component "Клиенты Sonora\nВеб и Android" as clients
+component "Docker Engine" as docker
+
+package "Стек Sonora · docker-compose.yaml" as stack #F8FAFC {
+  package "backend · Spring Boot · :8081" as backend #EFF6FF {
+    component "Spring Security" as security
+    component "Spring Boot Actuator" as actuator
+    component "REST-контроллеры" as api
+    component "AudioService\nЗагрузка аудио" as upload
+    component "AudioLibraryService\nАудиотека, поиск, папки, теги и корзина" as library
+    component "AudioTranscriptService\nПросмотр, правка и экспорт транскрипта" as transcript
+    component "AudioProcessorClient" as mlClient
+    component "AudioResultListener" as listener
+    component "Spring Data JPA\nРепозитории аудио, папок и тегов" as repositories
+  }
+
+  component "Keycloak\nkeycloak :8080" as keycloak
+  database "PostgreSQL\nkeycloak-db :5432" as authDb
+  database "PostgreSQL\npostgres :5432" as backendDb
+
+  package "Обработка аудио" as processing #F0FDFA {
+    component "ML API\nbackend-ml :8084" as ml
+    database "PostgreSQL\npostgres-ml :5432" as mlDb
+    component "WhisperX :8000\nwhisperx-cpu / whisperx-gpu" as whisper
+    component "Qwen3 :11434\nqwen-cpu / qwen-gpu" as qwen
+  }
+
+  package "События" as messaging #F5F3FF {
+    component "Kafka :19092\nТопик ml-job-results" as kafka
+    component "Schema Registry\nschema-registry :8081" as registry
+  }
+
+  package "Метрики и логи" as observability #FFF7ED {
+    component "Prometheus\nprometheus :9090" as prometheus
+    component "Grafana\ngrafana :3000" as grafana
+    component "Loki\nloki :3100" as loki
+    component "Alloy\nalloy :12345" as alloy
+  }
+}
+
+clients -down-> security : REST API\nВеб · cookie сессии\nAndroid · Bearer JWT
+clients ..> keycloak : OIDC · вход в браузере\nAndroid · Authorization Code + PKCE
+security ..> keycloak : токены, UserInfo и JWKS
+keycloak --> authDb : JDBC
+security --> api
+
+api ..> upload
+api ..> library
+api ..> transcript
+transcript ..> library
+upload ..> repositories
+library ..> repositories
+listener ..> repositories : статус и JSON результата
+repositories --> backendDb : JDBC
+
+upload ..> mlClient
+mlClient --> ml : POST /api/v1/ml/jobs\nmultipart · requestId, recordId
+ml --> mlDb : JDBC
+ml --> whisper : HTTP · транскрипция
+ml --> qwen : HTTP · анализ текста
+ml --> kafka : публикация\nMlJobResultEvent (Avro)
+kafka --> listener : получение событий
+ml ..> registry : схема Avro
+listener ..> registry : схема для десериализации
+registry --> kafka : хранение схем
+
+prometheus ..> actuator : GET /actuator/prometheus
+grafana ..> prometheus : запросы метрик
+grafana ..> loki : запросы логов
+alloy ..> docker : чтение логов контейнеров
+alloy --> loki : отправка логов
+
+legend bottom
+  Порты указаны внутри контейнеров. Профиль Compose cpu или gpu
+  выбирает локальные контейнеры WhisperX и Qwen3. ML также поддерживает
+  внешние URL моделей и mock-режим. Мониторинг входит в docker-compose.yaml.
+endlegend
+@enduml

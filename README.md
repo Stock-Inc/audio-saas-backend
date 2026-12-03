@@ -13,22 +13,7 @@ Spring Boot backend для авторизации через Keycloak, хран�
 
 ## Архитектура
 
-```text
-Frontend
-   │ session cookie или Bearer JWT
-   ▼
-Backend :8081 ──► PostgreSQL :5432
-   │ multipart + requestId/recordId
-   ▼
-ML service :8084 ──► Whisper :8000 (или mock-режим)
-   │ Avro MlJobResultEvent
-   ▼
-Kafka :9092 ◄──► Schema Registry :8085
-   │
-   └────────────► Backend сохраняет JSON-результат
-
-Keycloak :9090 обслуживает login/registration flow.
-```
+На UML-диаграмме компонентов показаны сервисы Docker Compose, внутренние компоненты Spring Boot и путь аудио от загрузки до получения результата через Kafka. [Диаграмма SVG](docs/service-architecture.svg) · [Исходник PlantUML](docs/service-architecture.puml)
 
 ## Быстрый старт
 
@@ -109,6 +94,7 @@ $env:SPRING_KAFKA_LISTENER_AUTO_STARTUP = "false"
 - `GET` и `PATCH /api/v1/audio/{id}/transcript` — просмотр и правка сегментов. `GET /api/v1/audio/{id}/transcript/export` — экспорт в TXT, SRT или VTT.
 - `DELETE /api/v1/audio/{id}`, `GET /api/v1/audio/trash` и `POST /api/v1/audio/{id}/restore` — корзина с восстановлением в течение 30 дней.
 - `POST /api/v1/audio/trash` и `POST /api/v1/audio/trash/restore` — массовое удаление и восстановление.
+- `DELETE /api/v1/audio/trash` — безвозвратно очистить корзину текущего пользователя, включая просроченные записи. Запрос без тела, ответ `204` даже при пустой корзине.
 - `/api/v1/folders` и `/api/v1/tags` — организация библиотеки.
 - `GET /api/v1/folders/{id}/children` — непосредственные подпапки. [Примеры запросов и JSON](docs/frontend-api.md#json-папки-и-навигация-по-вложенным-папкам).
 

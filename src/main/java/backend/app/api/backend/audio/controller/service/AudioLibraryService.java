@@ -286,6 +286,11 @@ public class AudioLibraryService {
     }
 
     @Transactional
+    public void emptyTrash(String ownerId) {
+        audioRepository.purgeTrashByOwnerId(ownerId);
+    }
+
+    @Transactional
     public AudioFileResponse restoreAudio(String ownerId, UUID audioId) {
         AudioUpload audio = audioRepository.lockByIdAndOwnerId(audioId, ownerId)
                 .orElseThrow(AudioLibraryService::audioNotFound);

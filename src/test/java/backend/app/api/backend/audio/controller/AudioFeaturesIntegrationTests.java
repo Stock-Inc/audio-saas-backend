@@ -22,6 +22,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +35,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -117,6 +119,34 @@ class AudioFeaturesIntegrationTests {
         mvc.perform(batch("/trash/restore", first, second))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].id", containsInAnyOrder(first.toString(), second.toString())));
+    }
+
+    @Test
+    void emptyTrashPermanentlyDeletesOnlyTrashedAudioOwnedByTheCaller() throws Exception {
+        UUID trashed = save(owner, "trashed.wav", "{\"analysis\":{\"summary\":\"A result\"}}");
+        UUID expired = save(owner, "expired.wav", null);
+        UUID active = save(owner, "active.wav", null);
+        UUID foreign = save(otherOwner, "foreign.wav", null);
+        library.trashAudio(owner, trashed);
+        library.trashAudio(otherOwner, foreign);
+        AudioUpload expiredAudio = repository.findById(expired).orElseThrow();
+        expiredAudio.moveToTrash(Instant.now().minus(Duration.ofDays(31)));
+        repository.saveAndFlush(expiredAudio);
+        jdbc.update("INSERT INTO audio_original_chunks (audio_id, chunk_index, data) VALUES (?, ?, ?)",
+                trashed, 0, new byte[]{1, 2, 3});
+
+        String path = AUDIO + "/trash";
+        mvc.perform(delete(path).with(ownerLogin())).andExpect(status().isNoContent());
+        assertThat(repository.findAllById(created)).extracting(AudioUpload::getId)
+                .containsExactlyInAnyOrder(active, foreign);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audio_original_chunks WHERE audio_id = ?",
+                Long.class, trashed)).isZero();
+        mvc.perform(get(path).with(ownerLogin())).andExpect(content().json("[]"));
+        mvc.perform(get(path).with(oidcLogin().idToken(token -> token.subject(otherOwner))))
+                .andExpect(jsonPath("$[0].audio.id").value(foreign.toString()));
+        mvc.perform(post(AUDIO + "/{id}/restore", trashed).with(ownerLogin()))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete(path).with(ownerLogin())).andExpect(status().isNoContent());
     }
 
     @Test

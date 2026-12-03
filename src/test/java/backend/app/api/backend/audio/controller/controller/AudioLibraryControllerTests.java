@@ -93,6 +93,7 @@ class AudioLibraryControllerTests {
                 .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/tags'].put.tags", contains("Теги")))
                 .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}'].patch.requestBody").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/audio/trash'].post.responses['204']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/audio/trash'].delete.responses['204']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/audio/trash/restore'].post.responses['200']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/transcript'].get.responses['200']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/transcript'].patch.responses['409']").exists())
@@ -146,6 +147,11 @@ class AudioLibraryControllerTests {
         mockMvc.perform(get("/api/v1/audio/trash").with(oidcLogin()))
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]"));
+        mockMvc.perform(delete("/api/v1/audio/trash").with(oidcLogin()))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+        mockMvc.perform(delete("/api/v1/audio/trash"))
+                .andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/v1/audio/{id}/restore", audioId).with(oidcLogin()))
                 .andExpect(status().isOk());
         mockMvc.perform(delete("/api/v1/audio/{id}", audioId))
@@ -153,6 +159,7 @@ class AudioLibraryControllerTests {
 
         verify(libraryService).trashAudio(eq("user"), eq(audioId));
         verify(libraryService).trash("user");
+        verify(libraryService).emptyTrash("user");
         verify(libraryService).restoreAudio(eq("user"), eq(audioId));
     }
 
