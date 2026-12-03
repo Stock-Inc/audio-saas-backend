@@ -16,7 +16,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -52,8 +54,33 @@ class AudioLibraryServiceTests {
         service = new AudioLibraryService(
                 audioRepository,
                 folderRepository,
-                tagRepository
+                tagRepository,
+                JsonMapper.builder().build()
         );
+    }
+
+    @Test
+    void analysisDistinguishesUnavailableResultFromCompletedResultWithoutAnalysis() {
+        AudioUpload audio = AudioUpload.builder().id(UUID.randomUUID()).ownerId(OWNER_ID).build();
+        UUID id = audio.getId();
+        when(audioRepository.findByIdAndOwnerIdAndDeletedAtIsNull(id, OWNER_ID)).thenReturn(Optional.of(audio));
+
+        assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class,
+                () -> service.analysis(OWNER_ID, id)).getStatusCode());
+
+        for (String result : List.of("{}", "{\"analysis\":null}")) {
+            audio.complete(UUID.randomUUID(), "result.json", "application/json",
+                    result.getBytes(StandardCharsets.UTF_8));
+            assertNull(service.analysis(OWNER_ID, id));
+        }
+
+        audio.replaceResultData("{\"analysis\":{\"summary\":\"Older result\"}}".getBytes(StandardCharsets.UTF_8));
+        var analysis = service.analysis(OWNER_ID, id);
+        assertEquals("Older result", analysis.summary());
+        assertEquals(List.of(), analysis.topics());
+        assertEquals(List.of(), analysis.tasks());
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> service.analysis("another-user", id)).getStatusCode());
     }
 
     @Test

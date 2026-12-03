@@ -53,9 +53,6 @@ class AudioServiceTests {
     @Mock
     private TransactionTemplate transactionTemplate;
 
-    @Mock
-    private AudioOriginalStorage originalStorage;
-
     @InjectMocks
     private AudioService audioService;
 
@@ -84,7 +81,6 @@ class AudioServiceTests {
         assertEquals("voice.mp3", savedAudio.getOriginalFilename());
         assertEquals("audio/mpeg", savedAudio.getContentType());
         assertEquals(file.getSize(), savedAudio.getSizeBytes());
-        verify(originalStorage).store(savedAudio.getId(), file);
         assertEquals(OWNER_ID, savedAudio.getOwnerId());
         assertNotNull(savedAudio.getRequestId());
         assertNotNull(savedAudio.getRecordId());

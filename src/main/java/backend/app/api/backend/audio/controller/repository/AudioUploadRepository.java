@@ -26,20 +26,6 @@ public interface AudioUploadRepository
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<AudioUpload> findAllByIdInAndOwnerIdOrderByIdAsc(Set<UUID> ids, String ownerId);
 
-    @Query("""
-            select audio.originalFilename as filename, audio.contentType as contentType, audio.sizeBytes as sizeBytes
-            from AudioUpload audio
-            where audio.id = :id and audio.ownerId = :ownerId
-              and audio.deletedAt is null and audio.originalAvailable = true
-            """)
-    Optional<OriginalAudio> findOriginal(@Param("id") UUID id, @Param("ownerId") String ownerId);
-
-    interface OriginalAudio {
-        String getFilename();
-        String getContentType();
-        long getSizeBytes();
-    }
-
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select audio from AudioUpload audio where audio.id = :id")
     Optional<AudioUpload> lockById(@Param("id") UUID id);

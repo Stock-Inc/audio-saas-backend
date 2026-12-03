@@ -42,9 +42,6 @@ public class AudioUpload {
     @Column(length = 255)
     private String title;
 
-    @Column(name = "original_available", nullable = false, updatable = false)
-    private boolean originalAvailable;
-
     @Column(name = "content_type", nullable = false, length = 100)
     private String contentType;
 

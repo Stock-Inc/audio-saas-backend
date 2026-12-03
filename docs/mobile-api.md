@@ -109,8 +109,7 @@ Button(onClick = {
 | `POST /api/v1/audio/{id}/restore` | `restoreAudio(id)` | `200`, восстановленный файл | `400`, `404` |
 | `POST /api/v1/audio` | `upload(file, options)` | `202`, идентификаторы и статус загрузки | `400`, `413`, `415`, `502`, `503` |
 | `GET /api/v1/audio/{id}/result` | `result(id)` | `200`, JSON-вложение | `400`, `404`, `409` |
-| `GET /api/v1/audio/{id}/original` | `original(id, range)` | `200` или `206`, байты аудио | `400`, `404`, `416` |
-| `HEAD /api/v1/audio/{id}/original` | `originalHeaders(id)` | `200`, метаданные потока в заголовках | `400`, `404` |
+| `GET /api/v1/audio/{id}/analysis` | `analysis(id)` | `200`, анализ, или `204`, без тела | `400`, `404`, `409` |
 | `GET /api/v1/audio/{id}/transcript` | `transcript(id)` | `200`, сегменты | `400`, `404`, `409` |
 | `PATCH /api/v1/audio/{id}/transcript` | `editTranscript(id, body)` | `200`, обновлённые сегменты | `400`, `404`, `409` |
 | `GET /api/v1/audio/{id}/transcript/export` | `exportTranscript(id, format)` | `200`, вложение TXT, SRT или VTT | `400`, `404`, `409` |
@@ -186,15 +185,8 @@ interface SonoraApi {
     @GET("api/v1/audio/{id}/result")
     suspend fun result(@Path("id") id: String): Response<ResponseBody>
 
-    @Streaming
-    @GET("api/v1/audio/{id}/original")
-    suspend fun original(
-        @Path("id") id: String,
-        @Header("Range") range: String? = null,
-    ): Response<ResponseBody>
-
-    @HEAD("api/v1/audio/{id}/original")
-    suspend fun originalHeaders(@Path("id") id: String): Response<Void>
+    @GET("api/v1/audio/{id}/analysis")
+    suspend fun analysis(@Path("id") id: String): Response<AudioAnalysisDto>
 
     @GET("api/v1/audio/{id}/transcript")
     suspend fun transcript(@Path("id") id: String): TranscriptDto
@@ -258,7 +250,7 @@ enum class AudioSort { NEWEST, OLDEST, NAME_ASC, NAME_DESC, SIZE_ASC, SIZE_DESC 
 
 ## Kotlin-модели ответов
 
-UUID и даты ISO 8601 в UTC можно принять как строки. Размеры передаются в байтах и помещаются в Kotlin `Long`. Используйте `AudioFileDto.id` для операций с записью, `title` для заголовка, `originalAvailable` для доступности плеера и `resultFilename` для имени скачиваемого JSON. У файла в корне `folder` равен `null`, у файла без тегов `tags` содержит пустой массив.
+UUID и даты ISO 8601 в UTC можно принять как строки. Размеры передаются в байтах и помещаются в Kotlin `Long`. Используйте `AudioFileDto.id` для операций с записью, `title` для заголовка и `resultFilename` для имени скачиваемого JSON. У файла в корне `folder` равен `null`, у файла без тегов `tags` содержит пустой массив. Устаревшее поле `originalAvailable` всегда равно `false`.
 
 ```kotlin
 data class UserDto(val id: String, val username: String?, val email: String?)
@@ -369,7 +361,7 @@ val nextPage = if (firstPage.size == 50) api.search(query, offset = 50) else emp
   "processingJobId": "99237d90-40b0-46a4-a4bf-1604eb07c56f",
   "originalFilename": "interview.m4a",
   "title": "Интервью",
-  "originalAvailable": true,
+  "originalAvailable": false,
   "contentType": "audio/mp4",
   "sizeBytes": 248000,
   "status": "FORWARDED",
@@ -384,7 +376,7 @@ val nextPage = if (firstPage.size == 50) api.search(query, offset = 50) else emp
 }
 ```
 
-## Переименование, транскрипт и плеер
+## Переименование и транскрипт
 
 `api.renameAudio(id, AudioTitleBody("Встреча по запуску"))` возвращает обновлённый файл. До переименования `title` совпадает с `originalFilename`. Принимается название длиной от 1 до 255 символов, с удалением пробелов по краям. Сортировка `NAME_ASC` и `NAME_DESC` использует `title`.
 
@@ -410,10 +402,6 @@ val edited = api.editTranscript(
 
 `api.exportTranscript(id, "srt")` возвращает вложение в UTF-8. Доступны форматы `txt`, `srt`, `vtt`. Используйте имя из `Content-Disposition` и потоковое сохранение через `ResponseBody`. В субтитры попадают сегменты с пригодными таймкодами.
 
-Показывайте плеер при `originalAvailable = true`. Подайте URL `/api/v1/audio/{id}/original` в Media3 и настройте источник данных на добавление свежего Bearer-токена к каждому запросу, включая запросы перемотки. Для перехода к сегменту передайте `(start * 1000).roundToLong()` в `player.seekTo`, если `start` есть. Таймкоды в API указаны в секундах, плеер принимает миллисекунды.
-
-`api.original(id, "bytes=0-4095")` даёт `206` и `Content-Range`, а `api.originalHeaders(id)` возвращает длину файла без тела. При отсутствии диапазона сервер отвечает `200` с полным содержимым. При недоступном диапазоне ответ `416` содержит актуальный размер в `Content-Range`. У записей, загруженных до появления хранения, `originalAvailable = false`. [Примеры JSON и HTTP](frontend-api.md#плеер-и-таймкоды).
-
 ## Корзина
 
 По кнопке «Удалить» вызовите `api.trashAudio(id)`. После ответа `204` уберите карточку из библиотеки и результатов поиска. Повторное удаление возвращает `204` до истечения срока и сохраняет дату первого удаления. Карточка, скачивание результата и изменение папки или тегов для файла в корзине возвращают `404`.
@@ -429,7 +417,7 @@ val items = api.trash()
 val restored = api.restoreAudio(selectedItem.audio.id)
 ```
 
-`api.trash()` возвращает файлы текущего пользователя, начиная с недавно удалённых, или пустой массив. Поля `deletedAt` и `expiresAt` содержат даты ISO 8601 в UTC. В течение 30 суток запись можно восстановить в прежнюю папку или в корень, если папку удалили. Восстановление возвращает оригинал при его наличии, отредактированный результат и действующие теги. После истечения срока файл исчезает из корзины, восстановление возвращает `404`, а фоновая очистка удаляет запись, результат и байты оригинала из базы.
+`api.trash()` возвращает файлы текущего пользователя, начиная с недавно удалённых, или пустой массив. Поля `deletedAt` и `expiresAt` содержат даты ISO 8601 в UTC. В течение 30 суток запись можно восстановить в прежнюю папку или в корень, если папку удалили. Восстановление возвращает доступ к отредактированному результату и действующим тегам. После истечения срока файл исчезает из корзины, восстановление возвращает `404`, а фоновая очистка удаляет запись и связанные с ней данные.
 
 `api.trashAudioBatch(AudioIdsBody(ids))` и `api.restoreAudioBatch(AudioIdsBody(ids))` принимают от 1 до 100 уникальных ID. Повторы учитываются один раз. Если хотя бы один файл недоступен для выбранного действия, весь запрос возвращает `404`, и состояние файлов сохраняется. При успешном восстановлении сопоставляйте элементы ответа по `id`.
 
@@ -556,7 +544,7 @@ api.replaceTags(audioId, SetTagsBody(emptyList()))
 1. Выберите файл через Storage Access Framework, например `ActivityResultContracts.OpenDocument()` с `audio/*`. Используйте `ContentResolver` для чтения `content://` URI. Для фоновой загрузки после перезапуска сохраните разрешение на чтение URI или скопируйте файл в приватный кэш.
 2. Отправьте `POST /api/v1/audio` с обязательными частями `file` и `options`. Передайте `file` потоком или через временный файл. Часть `options` содержит JSON-объект с типом `application/json`. Multipart boundary формирует HTTP-клиент. Бэкенд сам создаёт `requestId` и `recordId`. Текущая конфигурация Spring ограничивает файл до `1000MB`, весь multipart-запрос до `1100MB`.
 3. После `202 Accepted` сохраните `id` из ответа и опрашивайте `GET /api/v1/audio/{id}`, например каждые 2–5 секунд, пока экран видим. Остановитесь при `COMPLETED` или `FAILED`.
-4. После `COMPLETED` загрузите результат авторизованным запросом `GET /api/v1/audio/{id}/result`.
+4. После `COMPLETED` вызовите `api.analysis(id)` для отображения анализа или `api.result(id)` для скачивания полного JSON.
 
 ### Multipart-запрос из Kotlin
 
@@ -603,6 +591,20 @@ val accepted = api.upload(filePart, optionsPart)
 | `FAILED` | Обработка завершилась ошибкой. Покажите `errorMessage`, если оно есть |
 
 ### Получение результата
+
+`api.analysis(id)` возвращает `200` с `AudioAnalysisDto` или `204`, если обработка завершилась без анализа. Код `409` означает, что результат обработки недоступен. [Пример JSON анализа](frontend-api.md#анализ-записи).
+
+```kotlin
+data class AudioAnalysisDto(
+    val summary: String?,
+    val topics: List<String>,
+    val keyPoints: List<String>,
+    val decisions: List<String>,
+    val tasks: List<AnalysisTaskDto>,
+)
+
+data class AnalysisTaskDto(val text: String, val assignee: String?)
+```
 
 `GET /api/v1/audio/{id}/result` возвращает `200` с `Content-Type: application/json` и заголовком `Content-Disposition: attachment` с именем файла. `409` означает, что сохранённый результат недоступен. Проверяйте карточку и её `resultAvailable`. Для сохранения через Storage Access Framework используйте имя из `Content-Disposition` или `resultFilename` из карточки. Читайте поток в `Dispatchers.IO` и закрывайте `ResponseBody` после чтения.
 
@@ -666,6 +668,5 @@ suspend fun saveResult(
 | `409` | Различайте по операции занятое имя, подпапки при удалении и недоступный результат |
 | `413` | Размер файла или multipart-запроса превышает лимит |
 | `415` | Проверьте тип содержимого запроса и его частей, в том числе `application/json` для `options` |
-| `416` | Диапазон исходного аудио недоступен. Актуальный размер указан в `Content-Range` |
 | `502` | Сервис обработки недоступен |
 | `503` | Circuit breaker временно остановил обращения к сервису обработки |

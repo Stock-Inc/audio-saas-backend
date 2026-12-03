@@ -1,5 +1,6 @@
 package backend.app.api.backend.audio.controller.kafka;
 
+import backend.app.api.backend.audio.controller.dto.AudioAnalysisResponse;
 import backend.app.api.backend.audio.controller.entity.AudioStatus;
 import backend.app.api.backend.audio.controller.entity.AudioUpload;
 import backend.app.api.backend.audio.controller.repository.AudioUploadRepository;
@@ -141,14 +142,14 @@ public class AudioResultListener {
         );
     }
 
-    private AudioResultDocument.AnalysisDocument mapAnalysis(
+    private AudioAnalysisResponse mapAnalysis(
             Analysis analysis
     ) {
         if (analysis == null) {
             return null;
         }
 
-        return new AudioResultDocument.AnalysisDocument(
+        return new AudioAnalysisResponse(
                 asString(analysis.getSummary()),
                 strings(analysis.getTopics()),
                 strings(analysis.getKeyPoints()),
@@ -159,8 +160,8 @@ public class AudioResultListener {
         );
     }
 
-    private AudioResultDocument.TaskDocument mapTask(Task task) {
-        return new AudioResultDocument.TaskDocument(
+    private AudioAnalysisResponse.Task mapTask(Task task) {
+        return new AudioAnalysisResponse.Task(
                 asString(task.getText()),
                 asString(task.getAssignee())
         );

@@ -1,12 +1,15 @@
 package backend.app.api.backend.audio.controller.kafka;
 
+import backend.app.api.backend.audio.controller.dto.AudioAnalysisResponse;
 import backend.app.api.backend.audio.controller.entity.AudioStatus;
 import backend.app.api.backend.audio.controller.entity.AudioUpload;
 import backend.app.api.backend.audio.controller.repository.AudioUploadRepository;
+import backend.app.api.backend.audio.controller.service.AudioLibraryService;
 import com.example.ml.infrastructure.kafka.dto.Analysis;
 import com.example.ml.infrastructure.kafka.dto.MlJobResultEvent;
 import com.example.ml.infrastructure.kafka.dto.MlJobStatus;
 import com.example.ml.infrastructure.kafka.dto.Segment;
+import com.example.ml.infrastructure.kafka.dto.Task;
 import com.example.ml.infrastructure.kafka.dto.Transcript;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -35,10 +38,8 @@ class AudioResultListenerTests {
     void completedEventIsStoredAsDownloadableJsonFile() {
         AudioUploadRepository repository = mock(AudioUploadRepository.class);
         AudioUpload audio = audio();
-        var listener = new AudioResultListener(
-                repository,
-                JsonMapper.builder().build()
-        );
+        var jsonMapper = JsonMapper.builder().build();
+        var listener = new AudioResultListener(repository, jsonMapper);
         when(repository.findByRecordId(RECORD_ID))
                 .thenReturn(Optional.of(audio));
 
@@ -61,6 +62,14 @@ class AudioResultListenerTests {
         assertTrue(json.contains("Project summary"));
         assertTrue(json.contains(JOB_ID.toString()));
         verify(repository).save(audio);
+
+        when(repository.findByIdAndOwnerIdAndDeletedAtIsNull(audio.getId(), audio.getOwnerId()))
+                .thenReturn(Optional.of(audio));
+        var library = new AudioLibraryService(repository, null, null, jsonMapper);
+        assertEquals(new AudioAnalysisResponse("Project summary", List.of("planning"), List.of("key point"),
+                List.of("decision"), List.of(new AudioAnalysisResponse.Task("Write notes", null),
+                        new AudioAnalysisResponse.Task("Review plan", "Sam"))),
+                library.analysis(audio.getOwnerId(), audio.getId()));
     }
 
     @Test
@@ -109,7 +118,8 @@ class AudioResultListenerTests {
                 .setTopics(List.of("planning"))
                 .setKeyPoints(List.of("key point"))
                 .setDecisions(List.of("decision"))
-                .setTasks(List.of())
+                .setTasks(List.of(Task.newBuilder().setText("Write notes").build(),
+                        Task.newBuilder().setText("Review plan").setAssignee("Sam").build()))
                 .build();
 
         return MlJobResultEvent.newBuilder()

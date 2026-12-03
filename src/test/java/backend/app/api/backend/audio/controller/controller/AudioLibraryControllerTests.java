@@ -1,10 +1,10 @@
 package backend.app.api.backend.audio.controller.controller;
 
+import backend.app.api.backend.audio.controller.dto.AudioAnalysisResponse;
 import backend.app.api.backend.audio.controller.dto.AudioSort;
 import backend.app.api.backend.audio.controller.dto.FolderResponse;
 import backend.app.api.backend.audio.controller.dto.TagResponse;
 import backend.app.api.backend.audio.controller.service.AudioLibraryService;
-import backend.app.api.backend.audio.controller.service.AudioOriginalStorage;
 import backend.app.api.backend.audio.controller.service.AudioTranscriptService;
 import backend.app.api.backend.config.OpenApiConfig;
 import backend.app.api.backend.config.SecurityConfig;
@@ -41,6 +41,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -50,7 +51,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest({
         AudioLibraryController.class,
-        AudioOriginalController.class,
         AudioTranscriptController.class,
         FolderController.class,
         TagController.class
@@ -74,21 +74,17 @@ class AudioLibraryControllerTests {
     private AudioLibraryService libraryService;
 
     @MockitoBean
-    private AudioOriginalStorage originalStorage;
-
-    @MockitoBean
     private AudioTranscriptService transcripts;
 
     @Test
-    void generatedOpenApiContainsTitleTrashTranscriptAndPlayback() throws Exception {
+    void generatedOpenApiContainsTitleTrashTranscriptAndAnalysis() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tags[*].name", contains(
-                        "Аудиотека", "Воспроизведение", "Транскрипты и результаты", "Папки", "Теги", "Корзина")))
+                        "Аудиотека", "Транскрипты и результаты", "Папки", "Теги", "Корзина")))
                 .andExpect(jsonPath("$.paths['/api/v1/audio'].get.tags", contains("Аудиотека")))
                 .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}'].delete.tags", contains("Корзина")))
-                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/original'].get.tags",
-                        contains("Воспроизведение")))
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/original']").doesNotExist())
                 .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/transcript'].get.tags",
                         contains("Транскрипты и результаты")))
                 .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/result'].get.tags",
@@ -102,11 +98,43 @@ class AudioLibraryControllerTests {
                 .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/transcript'].patch.responses['409']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/transcript/export'].get.responses['200']"
                         + ".content['text/vtt']").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/original'].get.responses['206']"
-                        + ".headers['Content-Range']").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/original'].head.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/analysis'].get.tags",
+                        contains("Транскрипты и результаты")))
+                .andExpect(jsonPath("$.paths['/api/v1/audio/{audioId}/analysis'].get.responses['200']"
+                        + ".content['application/json'].schema['$ref']")
+                        .value("#/components/schemas/AudioAnalysisResponse"))
                 .andExpect(jsonPath("$.components.schemas.AudioFileResponse.properties.title").exists())
                 .andExpect(jsonPath("$.components.schemas.AudioFileResponse.properties.originalAvailable").exists());
+    }
+
+    @Test
+    void playbackRoutesAreUnavailable() throws Exception {
+        String path = "/api/v1/audio/{id}/original";
+        UUID id = UUID.randomUUID();
+        mockMvc.perform(get(path, id).with(oidcLogin())).andExpect(status().isNotFound());
+        mockMvc.perform(head(path, id).with(oidcLogin())).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void analysisReturnsJsonForTheAuthenticatedOwnerAndNoContentWithoutAnalysis() throws Exception {
+        String path = "/api/v1/audio/{id}/analysis";
+        UUID id = UUID.randomUUID();
+        when(libraryService.analysis("owner", id)).thenReturn(
+                new AudioAnalysisResponse("Summary", List.of("Planning"), List.of(), List.of(),
+                        List.of(new AudioAnalysisResponse.Task("Write notes", null))),
+                (AudioAnalysisResponse) null);
+
+        mockMvc.perform(get(path, id)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(path, id).with(oidcLogin().idToken(token -> token.subject("owner"))))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(header().doesNotExist(HttpHeaders.CONTENT_DISPOSITION))
+                .andExpect(content().json("""
+                        {"summary":"Summary","topics":["Planning"],"keyPoints":[],"decisions":[],
+                         "tasks":[{"text":"Write notes","assignee":null}]}
+                        """));
+        mockMvc.perform(get(path, id).with(oidcLogin().idToken(token -> token.subject("owner"))))
+                .andExpect(status().isNoContent());
     }
 
     @Test

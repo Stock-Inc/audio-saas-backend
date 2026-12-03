@@ -79,7 +79,7 @@ Volumes с данными при обычном `down` сохраняются.
 
 В Docker Compose backend получает внутренние адреса `postgres`, `keycloak`, `kafka`, `schema-registry`; host-порты предназначены для запуска тестов и инструментов с машины разработчика.
 
-Оригиналы новых загрузок хранятся в PostgreSQL блоками и выдаются с поддержкой HTTP Range. Учитывайте объём исходных файлов при выделении места и резервном копировании базы. Очистка корзины удаляет блоки вместе с записью и результатом.
+При загрузке бэкенд сохраняет метаданные записи и отправляет аудио в ML-сервис. Готовый транскрипт и анализ бэкенд получает из Kafka и сохраняет в результате обработки.
 
 ## Тесты
 
@@ -87,7 +87,7 @@ Volumes с данными при обычном `down` сохраняются.
 .\mvnw.cmd test
 ```
 
-Для интеграционных тестов используйте отдельную тестовую базу PostgreSQL. После настройки `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `KEYCLOAK_CLIENT_SECRET`, `CORS_ALLOWED_ORIGINS` и `AUDIO_PROCESSOR_URL` можно проверить загрузку, миграции, проигрывание, массовую корзину, правки и экспорт без запуска ML-сервиса:
+Для интеграционных тестов используйте отдельную тестовую базу PostgreSQL. После настройки `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `KEYCLOAK_CLIENT_SECRET`, `CORS_ALLOWED_ORIGINS` и `AUDIO_PROCESSOR_URL` можно проверить загрузку, миграции, выдачу анализа, массовую корзину, правки и экспорт без запуска ML-сервиса:
 
 ```powershell
 $env:RUN_EXTERNAL_INTEGRATION_TESTS = "true"
@@ -104,8 +104,8 @@ $env:SPRING_KAFKA_LISTENER_AUTO_STARTUP = "false"
 - `POST /api/v1/audio` — загрузить `file` + JSON `options`;
 - `GET /api/v1/audio` — аудиотека и фильтры;
 - `GET /api/v1/audio/{id}/result` — скачать готовый JSON;
+- `GET /api/v1/audio/{id}/analysis` — получить краткое содержание, темы, ключевые моменты, решения и задачи;
 - `PATCH /api/v1/audio/{id}` — переименовать запись, сохранив исходное имя файла.
-- `GET` и `HEAD /api/v1/audio/{id}/original` — поток аудио с перемоткой и заголовки исходного файла.
 - `GET` и `PATCH /api/v1/audio/{id}/transcript` — просмотр и правка сегментов. `GET /api/v1/audio/{id}/transcript/export` — экспорт в TXT, SRT или VTT.
 - `DELETE /api/v1/audio/{id}`, `GET /api/v1/audio/trash` и `POST /api/v1/audio/{id}/restore` — корзина с восстановлением в течение 30 дней.
 - `POST /api/v1/audio/trash` и `POST /api/v1/audio/trash/restore` — массовое удаление и восстановление.

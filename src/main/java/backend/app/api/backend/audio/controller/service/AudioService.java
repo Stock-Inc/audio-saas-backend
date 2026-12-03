@@ -30,7 +30,6 @@ public class AudioService {
     private final AudioUploadRepository repository;
     private final AudioProcessorClient processorClient;
     private final TransactionTemplate transactionTemplate;
-    private final AudioOriginalStorage originalStorage;
 
     public AudioUploadResponse upload(
             AudioProcessingMetadata metadata,
@@ -148,14 +147,9 @@ public class AudioService {
                 .originalFilename(validated.filename())
                 .contentType(validated.mediaType().toString())
                 .sizeBytes(file.getSize())
-                .originalAvailable(true)
                 .build();
 
-        return transactionTemplate.execute(status -> {
-            AudioUpload saved = repository.saveAndFlush(audio);
-            originalStorage.store(saved.getId(), file);
-            return saved;
-        });
+        return transactionTemplate.execute(status -> repository.saveAndFlush(audio));
     }
 
     private AudioUpload forwardAudio(

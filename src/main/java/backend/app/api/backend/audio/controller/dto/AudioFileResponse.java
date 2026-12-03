@@ -23,7 +23,7 @@ public record AudioFileResponse(
         String originalFilename,
         @Schema(description = "Отображаемое название. По умолчанию совпадает с исходным именем")
         String title,
-        @Schema(description = "Доступно ли исходное аудио по /original")
+        @Schema(description = "Устаревшее поле, всегда false", deprecated = true)
         boolean originalAvailable,
         @Schema(description = "MIME-тип исходного файла")
         String contentType,
@@ -56,7 +56,7 @@ public record AudioFileResponse(
                 audio.getProcessingJobId(),
                 audio.getOriginalFilename(),
                 audio.getDisplayTitle(),
-                audio.isOriginalAvailable(),
+                false,
                 audio.getContentType(),
                 audio.getSizeBytes(),
                 audio.getStatus(),

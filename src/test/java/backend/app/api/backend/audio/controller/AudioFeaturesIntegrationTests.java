@@ -1,12 +1,10 @@
 package backend.app.api.backend.audio.controller;
 
 import backend.app.api.backend.audio.controller.client.AudioProcessorClient;
-import backend.app.api.backend.audio.controller.dto.AudioProcessingMetadata;
 import backend.app.api.backend.audio.controller.dto.AudioProcessorJobResponse;
 import backend.app.api.backend.audio.controller.entity.AudioUpload;
 import backend.app.api.backend.audio.controller.repository.AudioUploadRepository;
 import backend.app.api.backend.audio.controller.service.AudioLibraryService;
-import backend.app.api.backend.audio.controller.service.AudioService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -21,36 +19,28 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
-import java.sql.Timestamp;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = "spring.docker.compose.enabled=false")
@@ -59,7 +49,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AudioFeaturesIntegrationTests {
 
     private static final String AUDIO = "/api/v1/audio";
-    private static final int CHUNK_SIZE = 1024 * 1024;
 
     @Autowired
     private MockMvc mvc;
@@ -69,9 +58,6 @@ class AudioFeaturesIntegrationTests {
 
     @Autowired
     private AudioLibraryService library;
-
-    @Autowired
-    private AudioService audioService;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -92,14 +78,10 @@ class AudioFeaturesIntegrationTests {
     }
 
     @Test
-    void uploadStreamsOriginalAcrossChunksAndPurgesItWithTrash() throws Exception {
+    void uploadForwardsAudioWithoutStoringAnOriginal() throws Exception {
         when(processor.forward(any(), any(), any(), any(), any(), any()))
                 .thenAnswer(call -> new AudioProcessorJobResponse(UUID.randomUUID(), call.getArgument(5), "QUEUED"));
-        byte[] bytes = new byte[8 * CHUNK_SIZE + 11];
-        for (int i = 0; i < bytes.length; i++) {
-            bytes[i] = (byte) (i % 251);
-        }
-        var file = new MockMultipartFile("file", "voice.wav", "audio/wav", bytes);
+        var file = new MockMultipartFile("file", "voice.wav", "audio/wav", new byte[]{1, 2, 3});
         var options = new MockMultipartFile("options", "", "application/json", "{}".getBytes(StandardCharsets.UTF_8));
         var accepted = mvc.perform(multipart(AUDIO).file(file).file(options).with(ownerLogin()))
                 .andExpect(status().isAccepted())
@@ -107,58 +89,10 @@ class AudioFeaturesIntegrationTests {
         UUID id = UUID.fromString(json.readTree(accepted.getResponse().getContentAsByteArray()).path("id").asString());
         created.add(id);
         mvc.perform(get(AUDIO + "/{id}", id).with(ownerLogin()))
-                .andExpect(jsonPath("$.originalAvailable").value(true));
-
-        String path = AUDIO + "/" + id + "/original";
-        mvc.perform(head(path).with(ownerLogin()))
-                .andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CONTENT_LENGTH, String.valueOf(bytes.length)))
-                .andExpect(header().string(HttpHeaders.ACCEPT_RANGES, "bytes"))
-                .andExpect(content().string(""));
-        var full = mvc.perform(get(path).with(ownerLogin()))
-                .andExpect(request().asyncStarted()).andReturn();
-        mvc.perform(asyncDispatch(full)).andExpect(status().isOk()).andExpect(content().bytes(bytes));
-
-        int start = CHUNK_SIZE - 3;
-        int end = CHUNK_SIZE + 3;
-        var range = mvc.perform(get(path).with(ownerLogin()).header(HttpHeaders.RANGE, "bytes=" + start + "-" + end))
-                .andExpect(request().asyncStarted()).andReturn();
-        mvc.perform(asyncDispatch(range))
-                .andExpect(status().isPartialContent())
-                .andExpect(header().string(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + bytes.length))
-                .andExpect(header().string(HttpHeaders.CONTENT_LENGTH, "7"))
-                .andExpect(content().contentType("audio/wav"))
-                .andExpect(content().bytes(Arrays.copyOfRange(bytes, start, end + 1)));
-        mvc.perform(get(path).with(ownerLogin()).header(HttpHeaders.RANGE, "bytes=" + bytes.length + "-"))
-                .andExpect(status().isRequestedRangeNotSatisfiable())
-                .andExpect(header().string(HttpHeaders.CONTENT_RANGE, "bytes */" + bytes.length));
-        mvc.perform(get(path).with(oidcLogin().idToken(token -> token.subject(otherOwner))))
-                .andExpect(status().isNotFound());
-        library.trashAudio(owner, id);
-        mvc.perform(get(path).with(ownerLogin())).andExpect(status().isNotFound());
-        assertThat(library.restoreAudio(owner, id).originalAvailable()).isTrue();
-        mvc.perform(head(path).with(ownerLogin())).andExpect(status().isOk());
-
-        expireTrash(id);
-        library.purgeExpiredTrash();
-        assertThat(repository.findById(id)).isEmpty();
+                .andExpect(jsonPath("$.status").value("FORWARDED"))
+                .andExpect(jsonPath("$.originalAvailable").value(false));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audio_original_chunks WHERE audio_id = ?", Long.class, id))
                 .isZero();
-    }
-
-    @Test
-    void failedOriginalWriteRollsBackUploadMetadata() {
-        var mismatchedFile = new MockMultipartFile("file", "broken.wav", "audio/wav", new byte[]{1, 2}) {
-            @Override
-            public long getSize() {
-                return 3;
-            }
-        };
-        assertThatThrownBy(() -> audioService.upload(new AudioProcessingMetadata(json.createObjectNode()),
-                mismatchedFile, owner))
-                .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("Unexpected original audio size");
-        assertThat(repository.findAllByOwnerIdAndDeletedAtIsNullOrderByCreatedAtDesc(owner)).isEmpty();
     }
 
     @Test
@@ -193,7 +127,6 @@ class AudioFeaturesIntegrationTests {
                  "analysis":{"summary":"Keep this"}}
                 """);
         String path = AUDIO + "/" + id;
-        mvc.perform(get(path + "/original").with(ownerLogin())).andExpect(status().isNotFound());
         mvc.perform(get(path).with(ownerLogin())).andExpect(jsonPath("$.title").value("original.wav"));
         mvc.perform(patch(path).with(ownerLogin()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"  Название встречи  \"}"))
@@ -227,6 +160,10 @@ class AudioFeaturesIntegrationTests {
         mvc.perform(get(path + "/result").with(ownerLogin()))
                 .andExpect(jsonPath("$.analysis.summary").value("Keep this"))
                 .andExpect(jsonPath("$.transcript.segments[0].text").value("Релиз <сегодня>"));
+        mvc.perform(get(path + "/analysis").with(ownerLogin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary").value("Keep this"))
+                .andExpect(jsonPath("$.topics").isEmpty());
         mvc.perform(get(AUDIO + "/search").param("q", "релиз").with(ownerLogin()))
                 .andExpect(jsonPath("$[0].id").value(id.toString()));
         for (String format : List.of("txt", "srt", "vtt")) {
@@ -268,10 +205,5 @@ class AudioFeaturesIntegrationTests {
         }
         created.add(audio.getId());
         return repository.saveAndFlush(audio).getId();
-    }
-
-    private void expireTrash(UUID id) {
-        jdbc.update("UPDATE audio_uploads SET deleted_at = ? WHERE id = ?",
-                Timestamp.from(Instant.now().minus(Duration.ofDays(31))), id);
     }
 }

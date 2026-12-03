@@ -1,5 +1,6 @@
 package backend.app.api.backend.audio.controller.service;
 
+import backend.app.api.backend.audio.controller.dto.AudioAnalysisResponse;
 import backend.app.api.backend.audio.controller.dto.AudioFileResponse;
 import backend.app.api.backend.audio.controller.dto.AudioSort;
 import backend.app.api.backend.audio.controller.dto.FolderResponse;
@@ -18,6 +19,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -37,6 +40,7 @@ public class AudioLibraryService {
     private final AudioUploadRepository audioRepository;
     private final AudioFolderRepository folderRepository;
     private final AudioTagRepository tagRepository;
+    private final JsonMapper json;
 
     @Transactional
     public FolderResponse createFolder(
@@ -389,8 +393,25 @@ public class AudioLibraryService {
 
     @Transactional(readOnly = true)
     public ResultFile result(String ownerId, UUID audioId) {
-        AudioUpload audio = requireAudio(ownerId, audioId);
+        AudioUpload audio = requireResult(ownerId, audioId);
+        return new ResultFile(
+                audio.getResultFilename(),
+                audio.getResultContentType(),
+                audio.getResultData().clone()
+        );
+    }
 
+    @Transactional(readOnly = true)
+    public AudioAnalysisResponse analysis(String ownerId, UUID audioId) {
+        AudioUpload audio = requireResult(ownerId, audioId);
+        JsonNode analysis = json.readTree(audio.getResultData()).path("analysis");
+        return analysis.isMissingNode() || analysis.isNull()
+                ? null
+                : json.treeToValue(analysis, AudioAnalysisResponse.class);
+    }
+
+    private AudioUpload requireResult(String ownerId, UUID audioId) {
+        AudioUpload audio = requireAudio(ownerId, audioId);
         if (audio.getResultData() == null) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -398,11 +419,7 @@ public class AudioLibraryService {
             );
         }
 
-        return new ResultFile(
-                audio.getResultFilename(),
-                audio.getResultContentType(),
-                audio.getResultData().clone()
-        );
+        return audio;
     }
 
     AudioUpload requireAudio(String ownerId, UUID audioId) {

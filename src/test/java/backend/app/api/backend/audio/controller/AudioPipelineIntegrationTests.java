@@ -1,6 +1,7 @@
 package backend.app.api.backend.audio.controller;
 
 import backend.app.api.backend.audio.controller.dto.AudioProcessingMetadata;
+import backend.app.api.backend.audio.controller.dto.AudioAnalysisResponse;
 import backend.app.api.backend.audio.controller.dto.AudioSort;
 import backend.app.api.backend.audio.controller.dto.AudioUploadResponse;
 import backend.app.api.backend.audio.controller.entity.AudioStatus;
@@ -106,7 +107,6 @@ class AudioPipelineIntegrationTests {
         );
 
         assertEquals(AudioStatus.COMPLETED, completed.getStatus());
-        assertTrue(completed.isOriginalAvailable());
         assertNotNull(completed.getProcessingJobId());
         assertEquals("integration-test-result.json", completed.getResultFilename());
         assertEquals("application/json", completed.getResultContentType());
@@ -122,6 +122,10 @@ class AudioPipelineIntegrationTests {
                 result.get("recordId").asText()
         );
         assertEquals("COMPLETED", result.get("status").asText());
+        AudioAnalysisResponse analysis = libraryService.analysis(completed.getOwnerId(), completed.getId());
+        assertNotNull(analysis);
+        assertThat(analysis.summary()).isNotBlank();
+        assertEquals(result.path("analysis"), jsonMapper.valueToTree(analysis));
     }
 
     @Test

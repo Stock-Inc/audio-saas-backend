@@ -1,5 +1,7 @@
 package backend.app.api.backend.audio.controller.kafka;
 
+import backend.app.api.backend.audio.controller.dto.AudioAnalysisResponse;
+
 import java.util.List;
 import java.util.UUID;
 
@@ -8,7 +10,7 @@ record AudioResultDocument(
         UUID recordId,
         String status,
         TranscriptDocument transcript,
-        AnalysisDocument analysis
+        AudioAnalysisResponse analysis
 ) {
     record TranscriptDocument(List<SegmentDocument> segments) {
     }
@@ -20,17 +22,5 @@ record AudioResultDocument(
             double end,
             String text
     ) {
-    }
-
-    record AnalysisDocument(
-            String summary,
-            List<String> topics,
-            List<String> keyPoints,
-            List<String> decisions,
-            List<TaskDocument> tasks
-    ) {
-    }
-
-    record TaskDocument(String text, String assignee) {
     }
 }

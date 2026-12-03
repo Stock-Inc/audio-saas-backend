@@ -2,6 +2,8 @@ x-qwen: &qwen
   image: ghcr.io/mawqert/qwen3:8b
   pull_policy: always
   restart: unless-stopped
+  environment:
+    - OLLAMA_KEEP_ALIVE=0
   ports:
     - "127.0.0.1:11434:11434"
   networks:

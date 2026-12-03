@@ -1,5 +1,6 @@
 package backend.app.api.backend.audio.controller.controller;
 
+import backend.app.api.backend.audio.controller.dto.AudioAnalysisResponse;
 import backend.app.api.backend.audio.controller.dto.AudioFileResponse;
 import backend.app.api.backend.audio.controller.dto.AudioIdsRequest;
 import backend.app.api.backend.audio.controller.dto.AudioSort;
@@ -226,6 +227,23 @@ public class AudioLibraryController {
             Authentication authentication
     ) {
         return libraryService.audioFile(authentication.getName(), audioId);
+    }
+
+    @GetMapping(value = "/{audioId}/analysis", produces = MediaType.APPLICATION_JSON_VALUE)
+    @Tag(name = OpenApiConfig.TRANSCRIPTS_TAG)
+    @Operation(summary = "Получить анализ аудио",
+            description = "Возвращает краткое содержание, темы, ключевые моменты, решения и задачи от ML-сервиса.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Анализ аудио"),
+            @ApiResponse(responseCode = "204", description = "Обработка завершена без анализа", content = @Content),
+            @ApiResponse(responseCode = "400", description = "Некорректный UUID загрузки", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content),
+            @ApiResponse(responseCode = "404", description = "Файл не найден", content = @Content),
+            @ApiResponse(responseCode = "409", description = "Результат обработки недоступен", content = @Content)
+    })
+    public ResponseEntity<AudioAnalysisResponse> getAnalysis(@PathVariable UUID audioId, Authentication authentication) {
+        AudioAnalysisResponse analysis = libraryService.analysis(authentication.getName(), audioId);
+        return analysis == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(analysis);
     }
 
     @GetMapping("/{audioId}/result")
