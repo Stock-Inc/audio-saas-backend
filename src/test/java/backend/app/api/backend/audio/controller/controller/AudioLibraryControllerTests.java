@@ -105,7 +105,13 @@ class AudioLibraryControllerTests {
                         + ".content['application/json'].schema['$ref']")
                         .value("#/components/schemas/AudioAnalysisResponse"))
                 .andExpect(jsonPath("$.components.schemas.AudioFileResponse.properties.title").exists())
-                .andExpect(jsonPath("$.components.schemas.AudioFileResponse.properties.originalAvailable").exists());
+                .andExpect(jsonPath("$.components.schemas.AudioFileResponse.properties.originalAvailable").exists())
+                .andExpect(jsonPath("$.components.schemas.AudioTranscriptUpdateRequest.properties.segments.minItems")
+                        .value(1))
+                .andExpect(jsonPath("$.components.schemas.AudioTranscriptUpdateRequest.properties.segments.maxItems")
+                        .value(500))
+                .andExpect(jsonPath("$.components.schemas.SegmentEdit.properties.index.example").value(0))
+                .andExpect(jsonPath("$.components.schemas.SegmentEdit.properties.speaker.example").value("Анна"));
     }
 
     @Test
@@ -408,6 +414,10 @@ class AudioLibraryControllerTests {
                         hasItem("NEWEST")))
                 .andExpect(jsonPath("$.paths['/api/v1/audio'].get.parameters[?(@.name == 'sort')].schema.enum",
                         hasItem(containsInAnyOrder("NEWEST", "OLDEST", "NAME_ASC", "NAME_DESC", "SIZE_ASC", "SIZE_DESC"))))
+                .andExpect(jsonPath("$.components.schemas.TagResponse.properties.id.example")
+                        .value("0fc4a6d0-00c8-4fed-81bb-2c9f0639525e"))
+                .andExpect(jsonPath("$.components.schemas.TagResponse.properties.name.example").value("Важное"))
+                .andExpect(jsonPath("$.components.schemas.TagResponse.properties.createdAt.example").exists())
                 .andExpect(jsonPath("$.components.schemas.AudioFileResponse")
                         .exists())
                 .andExpect(jsonPath(
