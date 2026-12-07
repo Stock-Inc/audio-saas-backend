@@ -11,20 +11,18 @@
     <groupId>backend.app.api</groupId>
     <artifactId>backend</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>backend</name>
-    <description>backend</description>
-    <url/>
+    <name>Sonora Audio SaaS Backend</name>
+    <description>REST API for audio processing, transcription and audio library management</description>
+    <url>https://github.com/Stock-Inc/audio-saas-backend</url>
     <licenses>
-        <license/>
+        <license>
+            <name>Proprietary</name>
+        </license>
     </licenses>
-    <developers>
-        <developer/>
-    </developers>
     <scm>
-        <connection/>
-        <developerConnection/>
-        <tag/>
-        <url/>
+        <connection>scm:git:https://github.com/Stock-Inc/audio-saas-backend.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/Stock-Inc/audio-saas-backend.git</developerConnection>
+        <url>https://github.com/Stock-Inc/audio-saas-backend</url>
     </scm>
     <properties>
         <java.version>25</java.version>
