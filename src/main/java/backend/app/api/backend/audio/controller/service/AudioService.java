@@ -58,8 +58,10 @@ public class AudioService {
         AudioUpload audio = saveUpload(file, validated, ownerId);
 
         log.info(
-                "Audio upload stored: uploadId={}",
-                audio.getId()
+                "Audio upload stored: uploadId={}, requestId={}, recordId={}",
+                audio.getId(),
+                audio.getRequestId(),
+                audio.getRecordId()
         );
 
         audio = forwardAudio(audio, metadata, file, validated);
@@ -172,16 +174,21 @@ public class AudioService {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Audio file not found"));
 
             log.info(
-                    "Audio upload forwarded: uploadId={}",
-                    current.getId()
+                    "Audio upload forwarded: uploadId={}, requestId={}, recordId={}, jobId={}",
+                    current.getId(),
+                    current.getRequestId(),
+                    current.getRecordId(),
+                    job.jobId()
             );
 
             return current;
 
         } catch (CallNotPermittedException exception) {
             log.warn(
-                    "Audio processor circuit breaker is open: uploadId={}",
-                    audio.getId()
+                    "Audio processor circuit breaker is open: uploadId={}, requestId={}, recordId={}",
+                    audio.getId(),
+                    audio.getRequestId(),
+                    audio.getRecordId()
             );
 
             updateUpload(audio.getId(), upload -> upload.markFailed("Audio processor temporarily unavailable"));
@@ -194,8 +201,10 @@ public class AudioService {
 
         } catch (RestClientException exception) {
             log.error(
-                    "Audio forwarding failed: uploadId={}",
+                    "Audio forwarding failed: uploadId={}, requestId={}, recordId={}",
                     audio.getId(),
+                    audio.getRequestId(),
+                    audio.getRecordId(),
                     exception
             );
 

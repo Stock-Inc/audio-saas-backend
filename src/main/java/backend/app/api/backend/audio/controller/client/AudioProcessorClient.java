@@ -44,7 +44,11 @@ public class AudioProcessorClient {
         body.part("options", metadata.options())
                 .contentType(MediaType.APPLICATION_JSON);
 
-        log.debug("Forwarding audio to processor");
+        log.debug(
+                "Forwarding audio to processor: requestId={}, recordId={}",
+                requestId,
+                recordId
+        );
 
         var requestUri = UriComponentsBuilder
                 .fromUri(properties.url())
@@ -76,7 +80,10 @@ public class AudioProcessorClient {
         }
 
         log.debug(
-                "Audio processor responded: status={}",
+                "Audio processor responded: requestId={}, recordId={}, jobId={}, status={}",
+                requestId,
+                recordId,
+                job.jobId(),
                 response.getStatusCode()
         );
 

@@ -54,8 +54,10 @@ public class AudioResultListener {
         if (audio.getProcessingJobId() != null
                 && !audio.getProcessingJobId().equals(jobId)) {
             log.warn(
-                    "Ignoring ML result with unexpected job: uploadId={}, expectedJobId={}, actualJobId={}",
+                    "Ignoring ML result with unexpected job: uploadId={}, requestId={}, recordId={}, expectedJobId={}, actualJobId={}",
                     audio.getId(),
+                    audio.getRequestId(),
+                    recordId,
                     audio.getProcessingJobId(),
                     jobId
             );
@@ -64,6 +66,13 @@ public class AudioResultListener {
 
         if (audio.getStatus() == AudioStatus.COMPLETED) {
             // A redelivered result must preserve edits to the completed transcript.
+            log.debug(
+                    "Ignoring ML result for completed audio: uploadId={}, requestId={}, recordId={}, jobId={}",
+                    audio.getId(),
+                    audio.getRequestId(),
+                    recordId,
+                    jobId
+            );
             return;
         }
 
@@ -86,8 +95,10 @@ public class AudioResultListener {
         repository.save(audio);
 
         log.info(
-                "ML result applied: uploadId={}, jobId={}, status={}",
+                "ML result applied: uploadId={}, requestId={}, recordId={}, jobId={}, status={}",
                 audio.getId(),
+                audio.getRequestId(),
+                recordId,
                 jobId,
                 status
         );
