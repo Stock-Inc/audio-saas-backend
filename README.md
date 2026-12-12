@@ -15,6 +15,8 @@ Spring Boot backend для авторизации через Keycloak, хран�
 
 На UML-диаграмме компонентов показаны сервисы Docker Compose, внутренние компоненты Spring Boot и путь аудио от загрузки до получения результата через Kafka. [Диаграмма SVG](docs/service-architecture.svg) · [Исходник PlantUML](docs/service-architecture.puml)
 
+[Диаграмма последовательности обработки аудио](docs/audio-processing-sequence.md) показывает обмен запросами между клиентом, backend, ML-сервисом, PostgreSQL и Kafka.
+
 ## Быстрый старт
 
 Требования: Docker Desktop с Compose. Для запуска без Docker также нужны Java 25 и Maven; рекомендуемый способ — Maven Wrapper.
